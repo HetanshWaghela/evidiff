@@ -1,0 +1,11 @@
+{
+  "advisory_id": "PSDK-2025-001",
+  "severity": "high",
+  "title": "paymentsdk v1.x token handling vulnerability",
+  "affected_versions": ["<2.0.0"],
+  "fixed_in": "2.0.0",
+  "description": "paymentsdk v1.x has a vulnerability in token handling that could allow token reuse in certain edge cases. Upgrade to v2.0.0 to use payment method IDs instead.",
+  "references": [
+    "https://github.com/example/paymentsdk/security/advisories/PSDK-2025-001"
+  ]
+}

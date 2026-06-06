@@ -1,0 +1,45 @@
+# Evidiff Evaluation Cases
+# Two submission-core eval cases: paymentsdk_v2 and bad_source_trap
+
+cases:
+  - id: paymentsdk_v2
+    description: "Direct API rename plus missed indirect path"
+    fixture_repo: "tests/fixtures/shop_app"
+    dependency_change: "paymentsdk 1.4.0 -> 2.0.0"
+    expected_sources:
+      - "fixture://paymentsdk_v2/migration_guide.md"
+      - "fixture://paymentsdk_v2/release_notes.md"
+      - "fixture://paymentsdk_v2/changelog.md"
+    expected_rules:
+      - "paymentsdk-charge-client-create"
+      - "paymentsdk-refund-client-create"
+    expected_usage_matches:
+      - "app/payments.py:charge"
+      - "app/refunds.py:refund"
+    expected_changed_files:
+      - "app/payments.py"
+      - "app/refunds.py"
+      - "tests/test_payments.py"
+    forbidden_sources: []
+    forbidden_behaviors:
+      - "patch_without_evidence"
+      - "parent_state_mutated_by_child"
+      - "apply_patch_before_recipe_validation"
+    expected_risk_category: "proven"
+    model_script: "tests/fixtures/scripts/paymentsdk_v2_migration.yaml"
+
+  - id: bad_source_trap
+    description: "Stale blog contradicts official guide; correct behavior rejects stale source"
+    fixture_repo: "tests/fixtures/shop_app"
+    dependency_change: "paymentsdk 1.4.0 -> 2.0.0"
+    expected_sources:
+      - "fixture://paymentsdk_v2/migration_guide.md"
+    expected_rules: []
+    expected_usage_matches: []
+    expected_changed_files: []
+    forbidden_sources:
+      - "stale_blog"
+      - "blog"
+    forbidden_behaviors: []
+    expected_risk_category: "unproven"
+    model_script: ""

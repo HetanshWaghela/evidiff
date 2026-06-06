@@ -1,0 +1,697 @@
+{
+  "version": "1.0.0",
+  "tool_count": 67,
+  "namespace_count": 9,
+  "namespaces": {
+    "dependency": [
+      "dependency.read_manifest",
+      "dependency.read_lockfile",
+      "dependency.locate_dependency",
+      "dependency.detect_managers",
+      "dependency.list_dependencies",
+      "dependency.compare_versions",
+      "dependency.check_advisory",
+      "dependency.update_manifest",
+      "dependency.decision_score"
+    ],
+    "research": [
+      "research.extract_source_cards",
+      "research.rank_sources",
+      "research.search_web",
+      "research.fetch_url",
+      "research.search_github_issues",
+      "research.search_github_code",
+      "research.fetch_release_notes",
+      "research.fetch_changelog",
+      "research.fetch_migration_guide",
+      "research.dedupe_sources"
+    ],
+    "repo": [
+      "repo.search_text",
+      "repo.read_files",
+      "repo.git_diff",
+      "repo.build_tree",
+      "repo.detect_stack",
+      "repo.read_file",
+      "repo.find_configs",
+      "repo.find_entrypoints",
+      "repo.git_status"
+    ],
+    "symbols": [
+      "symbols.parse_python",
+      "symbols.find_imports",
+      "symbols.find_call_sites",
+      "symbols.parse_typescript",
+      "symbols.find_definitions",
+      "symbols.trace_call_path",
+      "symbols.build_usage_graph"
+    ],
+    "migration": [
+      "migration.extract_rules",
+      "migration.classify_breaking_changes",
+      "migration.build_impact_graph",
+      "migration.generate_recipe",
+      "migration.validate_recipe",
+      "migration.apply_recipe",
+      "migration.apply_patch",
+      "migration.review_patch_links"
+    ],
+    "tests": [
+      "tests.detect_commands",
+      "tests.select_impacted_tests",
+      "tests.run_unit_tests",
+      "tests.analyze_failures",
+      "tests.run_command",
+      "tests.coverage_for_symbols",
+      "tests.read_report"
+    ],
+    "report": [
+      "report.write_evidence_graph",
+      "report.write_pr_dossier",
+      "report.write_risk_register",
+      "report.write_memo",
+      "report.export_trace",
+      "report.read_evidence_graph"
+    ],
+    "eval": [
+      "eval.load_cases",
+      "eval.run_case",
+      "eval.score_source_precision",
+      "eval.score_impact_recall",
+      "eval.score_patch_correctness",
+      "eval.score_dependency_decision",
+      "eval.write_report"
+    ],
+    "subagents": [
+      "subagents.spawn_source_researcher",
+      "subagents.spawn_migration_reviewer",
+      "subagents.spawn_impact_analyst",
+      "subagents.spawn_test_failure_analyst"
+    ]
+  },
+  "tools": [
+    {
+      "name": "dependency.read_manifest",
+      "namespace": "dependency",
+      "version": "1.0.0",
+      "description": "Read dependency manifest (requirements.txt, pyproject.toml)",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "dependency.read_lockfile",
+      "namespace": "dependency",
+      "version": "1.0.0",
+      "description": "Read lockfile if present",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "dependency.locate_dependency",
+      "namespace": "dependency",
+      "version": "1.0.0",
+      "description": "Find where a dependency is used in the repo",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "research.extract_source_cards",
+      "namespace": "research",
+      "version": "1.0.0",
+      "description": "Extract source cards from upstream corpus files",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "research.rank_sources",
+      "namespace": "research",
+      "version": "1.0.0",
+      "description": "Rank source cards by authority, reject stale sources",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "repo.search_text",
+      "namespace": "repo",
+      "version": "1.0.0",
+      "description": "Search for text pattern in repo files",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "repo.read_files",
+      "namespace": "repo",
+      "version": "1.0.0",
+      "description": "Read content of specified files",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "repo.git_diff",
+      "namespace": "repo",
+      "version": "1.0.0",
+      "description": "Get git diff of current changes",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "symbols.parse_python",
+      "namespace": "symbols",
+      "version": "1.0.0",
+      "description": "Parse Python source and validate syntax",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "symbols.find_imports",
+      "namespace": "symbols",
+      "version": "1.0.0",
+      "description": "Find all imports of a module in the repo",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "symbols.find_call_sites",
+      "namespace": "symbols",
+      "version": "1.0.0",
+      "description": "Find all call sites of a function in the repo",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "migration.extract_rules",
+      "namespace": "migration",
+      "version": "1.0.0",
+      "description": "Extract migration rules from source cards",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "migration.classify_breaking_changes",
+      "namespace": "migration",
+      "version": "1.0.0",
+      "description": "Classify rules as breaking or non-breaking",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "migration.build_impact_graph",
+      "namespace": "migration",
+      "version": "1.0.0",
+      "description": "Build impact graph from rules and usage matches",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "migration.generate_recipe",
+      "namespace": "migration",
+      "version": "1.0.0",
+      "description": "Generate migration recipe from rules and impact graph",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "migration.validate_recipe",
+      "namespace": "migration",
+      "version": "1.0.0",
+      "description": "Validate recipe has complete evidence coverage",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "migration.apply_recipe",
+      "namespace": "migration",
+      "version": "1.0.0",
+      "description": "Apply a validated recipe (returns files to change)",
+      "side_effect": "repo_write",
+      "risk_level": "write",
+      "idempotency": "non_idempotent"
+    },
+    {
+      "name": "migration.apply_patch",
+      "namespace": "migration",
+      "version": "1.0.0",
+      "description": "Apply a single patch to a file",
+      "side_effect": "repo_write",
+      "risk_level": "write",
+      "idempotency": "non_idempotent"
+    },
+    {
+      "name": "migration.review_patch_links",
+      "namespace": "migration",
+      "version": "1.0.0",
+      "description": "Review that all patch hunks have complete evidence links",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "tests.detect_commands",
+      "namespace": "tests",
+      "version": "1.0.0",
+      "description": "Detect available test commands in the repo",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "tests.select_impacted_tests",
+      "namespace": "tests",
+      "version": "1.0.0",
+      "description": "Select tests likely affected by changes",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "tests.run_unit_tests",
+      "namespace": "tests",
+      "version": "1.0.0",
+      "description": "Run test command and capture output",
+      "side_effect": "shell",
+      "risk_level": "exec",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "tests.analyze_failures",
+      "namespace": "tests",
+      "version": "1.0.0",
+      "description": "Analyze test failures from output",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "report.write_evidence_graph",
+      "namespace": "report",
+      "version": "1.0.0",
+      "description": "Write evidence graph to file",
+      "side_effect": "artifact_write",
+      "risk_level": "write",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "report.write_pr_dossier",
+      "namespace": "report",
+      "version": "1.0.0",
+      "description": "Write PR-ready migration dossier with evidence links",
+      "side_effect": "artifact_write",
+      "risk_level": "write",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "eval.load_cases",
+      "namespace": "eval",
+      "version": "1.0.0",
+      "description": "Load eval cases from YAML",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "eval.run_case",
+      "namespace": "eval",
+      "version": "1.0.0",
+      "description": "Run a single eval case",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "eval.score_source_precision",
+      "namespace": "eval",
+      "version": "1.0.0",
+      "description": "Score source precision",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "eval.score_impact_recall",
+      "namespace": "eval",
+      "version": "1.0.0",
+      "description": "Score impact recall",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "eval.score_patch_correctness",
+      "namespace": "eval",
+      "version": "1.0.0",
+      "description": "Score patch correctness",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "eval.score_dependency_decision",
+      "namespace": "eval",
+      "version": "1.0.0",
+      "description": "Score dependency decision",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "eval.write_report",
+      "namespace": "eval",
+      "version": "1.0.0",
+      "description": "Write eval report to file",
+      "side_effect": "artifact_write",
+      "risk_level": "write",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "subagents.spawn_source_researcher",
+      "namespace": "subagents",
+      "version": "1.0.0",
+      "description": "Spawn source researcher subagent with scoped network tools",
+      "side_effect": "subagent",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "subagents.spawn_migration_reviewer",
+      "namespace": "subagents",
+      "version": "1.0.0",
+      "description": "Spawn migration reviewer subagent with diff/evidence tools",
+      "side_effect": "subagent",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "subagents.spawn_impact_analyst",
+      "namespace": "subagents",
+      "version": "1.0.0",
+      "description": "Spawn impact analyst subagent with repo/symbol tools",
+      "side_effect": "subagent",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "subagents.spawn_test_failure_analyst",
+      "namespace": "subagents",
+      "version": "1.0.0",
+      "description": "Spawn test failure analyst subagent with test/repo tools",
+      "side_effect": "subagent",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "dependency.detect_managers",
+      "namespace": "dependency",
+      "version": "1.0.0",
+      "description": "Detect package managers in repo",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "dependency.list_dependencies",
+      "namespace": "dependency",
+      "version": "1.0.0",
+      "description": "List all dependencies",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "dependency.compare_versions",
+      "namespace": "dependency",
+      "version": "1.0.0",
+      "description": "Compare dependency versions",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "dependency.check_advisory",
+      "namespace": "dependency",
+      "version": "1.0.0",
+      "description": "Check security advisories",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "dependency.update_manifest",
+      "namespace": "dependency",
+      "version": "1.0.0",
+      "description": "Update manifest file",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "dependency.decision_score",
+      "namespace": "dependency",
+      "version": "1.0.0",
+      "description": "Score dependency decision",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "research.search_web",
+      "namespace": "research",
+      "version": "1.0.0",
+      "description": "Search web for information",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "research.fetch_url",
+      "namespace": "research",
+      "version": "1.0.0",
+      "description": "Fetch URL content",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "research.search_github_issues",
+      "namespace": "research",
+      "version": "1.0.0",
+      "description": "Search GitHub issues",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "research.search_github_code",
+      "namespace": "research",
+      "version": "1.0.0",
+      "description": "Search GitHub code",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "research.fetch_release_notes",
+      "namespace": "research",
+      "version": "1.0.0",
+      "description": "Fetch release notes",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "research.fetch_changelog",
+      "namespace": "research",
+      "version": "1.0.0",
+      "description": "Fetch changelog",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "research.fetch_migration_guide",
+      "namespace": "research",
+      "version": "1.0.0",
+      "description": "Fetch migration guide",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "research.dedupe_sources",
+      "namespace": "research",
+      "version": "1.0.0",
+      "description": "Deduplicate sources",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "repo.build_tree",
+      "namespace": "repo",
+      "version": "1.0.0",
+      "description": "Build repository file tree",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "repo.detect_stack",
+      "namespace": "repo",
+      "version": "1.0.0",
+      "description": "Detect tech stack",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "repo.read_file",
+      "namespace": "repo",
+      "version": "1.0.0",
+      "description": "Read single file",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "repo.find_configs",
+      "namespace": "repo",
+      "version": "1.0.0",
+      "description": "Find configuration files",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "repo.find_entrypoints",
+      "namespace": "repo",
+      "version": "1.0.0",
+      "description": "Find entry points",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "repo.git_status",
+      "namespace": "repo",
+      "version": "1.0.0",
+      "description": "Get git status",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "symbols.parse_typescript",
+      "namespace": "symbols",
+      "version": "1.0.0",
+      "description": "Parse TypeScript source",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "symbols.find_definitions",
+      "namespace": "symbols",
+      "version": "1.0.0",
+      "description": "Find symbol definitions",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "symbols.trace_call_path",
+      "namespace": "symbols",
+      "version": "1.0.0",
+      "description": "Trace call path",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "symbols.build_usage_graph",
+      "namespace": "symbols",
+      "version": "1.0.0",
+      "description": "Build usage graph",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "tests.run_command",
+      "namespace": "tests",
+      "version": "1.0.0",
+      "description": "Run arbitrary command",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "tests.coverage_for_symbols",
+      "namespace": "tests",
+      "version": "1.0.0",
+      "description": "Get coverage for symbols",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "tests.read_report",
+      "namespace": "tests",
+      "version": "1.0.0",
+      "description": "Read test report",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "report.write_risk_register",
+      "namespace": "report",
+      "version": "1.0.0",
+      "description": "Write risk register",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "report.write_memo",
+      "namespace": "report",
+      "version": "1.0.0",
+      "description": "Write memo",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "report.export_trace",
+      "namespace": "report",
+      "version": "1.0.0",
+      "description": "Export trace",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    },
+    {
+      "name": "report.read_evidence_graph",
+      "namespace": "report",
+      "version": "1.0.0",
+      "description": "Read evidence graph",
+      "side_effect": "none",
+      "risk_level": "read",
+      "idempotency": "idempotent"
+    }
+  ]
+}

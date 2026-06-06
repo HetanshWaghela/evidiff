@@ -1,0 +1,7 @@
+[project]
+name = "shop_app"
+version = "1.0.0"
+requires-python = ">=3.11"
+dependencies = [
+    "paymentsdk>=1.4.0,<2.0.0",
+]
