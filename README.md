@@ -21,6 +21,13 @@ accepted `source → claim → rule → usage → patch → verification`, and a
 reviewer accepts. Any broken link fails closed to **unproven** — the agent cannot
 talk its way to done.
 
+A frontier model is *necessary but not sufficient* for this. The model is good at
+selecting and sequencing tools; it cannot, on its own, guarantee that what it
+changed is provably correct, auditable, and safe to ship. Evidiff is the layer
+that supplies those guarantees around the model — the proof invariant, the
+fail-closed state machine, the scoped subagents, and the production scaffolding —
+turning a capable model into a system you can put in front of a real repository.
+
 A proven run can be turned into a real pull request whose diff *is* the migration
 and whose body *is* the evidence dossier — for example:
 https://github.com/HetanshWaghela/evidiff-pydantic-demo/pull/1

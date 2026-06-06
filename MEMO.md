@@ -9,6 +9,13 @@ proven when every applied hunk links through accepted source evidence, extracted
 claims and rules, repository usage, real verification, and an independent
 reviewer verdict.
 
+The premise is that a frontier model is necessary but not sufficient: it selects
+and sequences tools well, but cannot by itself guarantee that what it changed is
+provably correct, auditable, and safe to ship. Evidiff is the layer around the
+model that supplies those guarantees — a proof invariant, fail-closed promotion
+gates, scoped subagents, and production scaffolding — so a capable model becomes a
+system you can point at a real repository.
+
 The agent does real work, not a simulation: each run copies the target repo into
 an isolated workspace, a model selects and sequences tools to edit the actual
 files, real `pytest` runs against the patched workspace, a child reviewer
