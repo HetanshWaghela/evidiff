@@ -47,9 +47,9 @@ artifacts/runs/
 Thumbs.db
 
 # Local-only working docs — kept on disk, never pushed to the public remote
+# (MEMO.md is intentionally NOT ignored — the brief requires it at repo root)
 docs/
 ASSIGNMENT.md
-MEMO.md
 AGENTS.md
 COMPETITOR_ANALYSIS.md
 DOMAIN_RESEARCH.md
