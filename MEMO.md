@@ -1,45 +1,84 @@
 # MEMO
 
-## What Was Built
+## What I Built
 
-Evidiff: an autonomous repository automation and deep research agent for evidence-backed dependency/API migrations.
+Evidiff is an autonomous repository-automation and deep-research agent for
+evidence-backed dependency and API migrations. It turns upstream change evidence
+into an isolated patch and an auditable dossier. A migration is only labeled
+proven when every applied hunk links through accepted source evidence, extracted
+claims and rules, repository usage, real verification, and an independent
+reviewer verdict.
 
-Core capability: researches upstream dependency changes, maps them to repository-specific impact, generates a migration recipe, applies a minimal patch, verifies the result, and writes a PR-ready migration dossier where every patch hunk links back to source evidence.
+The agent does real work, not a simulation: each run copies the target repo into
+an isolated workspace, a model selects and sequences tools to edit the actual
+files, real `pytest` runs against the patched workspace, a child reviewer
+inspects it, and the result is written as an event ledger plus artifacts.
 
-### Key Components
+The submission contains:
 
-- **67 tools** across 9 namespaces with Tier A/B/C classification
-- **State machine** with promotion gates and legal transitions
-- **Subagent orchestration** with scoped registries and child runtimes
-- **Evidence graph** with path validation for source -> rule -> usage -> patch -> verification
-- **Groq model client** with separate tool-use and structured-output paths
-- **Executor integration** on the runtime path for policy, rate-limit, retry, and tracing hooks
-- **Policy layer** with path, shell, network, and write checks
-- **Rate limiting** with token bucket and retry-after support
-- **Context compaction** with artifact ref preservation
-- **Evaluation harness** with paymentsdk_v2 and bad_source_trap cases
-- **Deterministic demo** with 22+ tool calls and 2 subagent runs
+- 71 typed tools across 9 namespaces, selected through model decisions and
+  registry lookup; 58 are supported and 13 are explicit unsupported contracts
+- A state machine with semantic promotion gates and fail-closed completion: the
+  agent cannot talk its way to "done"; each phase requires the artifact it promises
+- Real subagent child runtimes with scoped registries, budgets, event ledgers,
+  and structured immutable results (the reviewer is denied `apply_patch`)
+- An evidence graph validating source -> claim -> rule -> usage -> plan ->
+  applied hunk -> verification paths; any missing link fails closed to unproven
+- Composable tool I/O: tools consume each other's typed output via `$from_tool`
+  references, and at evidence-critical points the runtime owns the data plumbing
+  so the chain stays intact even when a weaker model threads references loosely
+- A live model path through the opencode Zen gateway (DeepSeek V4 Flash) and a
+  Groq adapter, both OpenAI-compatible, with separate tool-use and strict
+  structured-output requests
+- Centralized policy, path containment, allowlisted non-shell execution,
+  explicit network permission, retry/backoff, rate limiting, typed errors,
+  JSONL events, and optional OpenTelemetry export
+- Two read-only viewers over the event ledger — a premium single-file web viewer
+  and a TUI — with phase-by-phase **playback** so a real run replays in the order
+  the agent took it, the evidence chain assembling in sync
+- A deterministic `paymentsdk` replay (two child runtimes, three forced context
+  compactions, an atomic patch, real tests, stale-source rejection) kept as a
+  network-free regression, plus a real **live** `pydantic v1->v2` migration that
+  reaches a proven dossier end to end
+- An evaluation harness that derives proof from event streams and artifact
+  hashes rather than trusting the final agent claim
+- A real GitHub publish path (`github` tool namespace + `evidiff publish`): a
+  proven run is turned into an actual pull request whose diff is the migration
+  and whose body is the evidence dossier. Publishing is fail-closed — it refuses
+  an unproven run. Live example:
+  https://github.com/HetanshWaghela/evidiff-pydantic-demo/pull/1
 
-## What Was Cut
+Reliability is demonstrated, not asserted: I stress-tested the live path ten
+consecutive runs, root-caused each failure mode it surfaced, fixed it with a
+regression test, and landed at ten-of-ten proven. The suite is 482 passing
+across unit and integration paths.
 
-- Live Groq demo path (Groq client exists but demo uses FakeModelClient for determinism)
-- Real web research beyond fixture corpus
-- Impact analyst and test failure analyst subagents (stubs only)
-- Additional eval cases beyond paymentsdk_v2 and bad_source_trap
-- Rich TypeScript parsing
-- Full OTLP exporter wiring
-- Production deployment with Docker Compose
+## What I Cut
 
-## What Additional Time Would Address
+I kept the submission deep around a vertical slice: the migration itself runs
+against a bundled local fixture. The publish path proves the GitHub end-to-end
+(it opened a real PR), but the agent does not yet clone and migrate an arbitrary
+remote repo in one pass. Real web research, generalized codemods, broader migration fixtures, deep
+impact/test-failure subagents, full live-provider evals, end-to-end OTLP
+propagation, and a production service deployment remain outside the demonstrated
+core.
 
-- Real web research integration with source credibility scoring
-- More fixture migration cases (authlib, logger, unsafe dependency)
-- Richer AST parsing for Python and TypeScript
-- Full OpenTelemetry collector integration
-- Production deployment with Docker Compose
-- More comprehensive eval metrics
-- Stronger live-provider evals that exercise Groq instead of the deterministic fake model
+## What More Time Would Address
 
-## One Defensible Design Decision
+Additional time would target real GitHub repositories (clone, branch, open the
+dossier as an actual PR), adversarial migration families, credibility-scored live
+research, richer Python and TypeScript AST transformations, broader live-provider
+evals, and end-to-end trace propagation across every parent and child runtime.
 
-**Evidence-locked patching as a first-class invariant.** Every automatic patch must trace back through the evidence graph: source card -> migration claim -> migration rule -> usage match -> patch plan -> patch hunk -> verification result. If any link is missing, the patch is marked "unproven" rather than silently applied. This is the core differentiator from generic coding agents and makes Evidiff's output auditable by construction, not by review after the fact.
+## Design Decision I Would Defend
+
+I chose deterministic exact edits inside an isolated workspace over unrestricted
+model-generated patches. This narrows transformation breadth, but makes the hard
+claim defensible: each patch verifies its exact pre-image, applies atomically,
+and carries a complete evidence path. Missing links prevent a proven dossier.
+A consequence I would also defend: the runtime owns data composition at
+evidence-critical points rather than trusting the model to thread every
+reference. The model still owns tool *selection and sequencing*; the runtime
+guarantees the *inputs* are verified prior outputs. For a five-day build
+evaluated on depth, auditable correctness is more valuable than a broad coding
+agent whose patch provenance cannot be demonstrated.
