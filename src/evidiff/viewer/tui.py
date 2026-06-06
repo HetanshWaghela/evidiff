@@ -172,13 +172,14 @@ def render_header(data: dict) -> str:
         proof = C_MUTED("UNPROVEN")
 
     goal = started["goal"] if started else "—"
-    run_mode = "DETERMINISTIC REPLAY"
+    run_mode = (started or {}).get("mode") or "DETERMINISTIC REPLAY"
+    mode_render = C_GOLD(bold(run_mode)) if run_mode.startswith("LIVE") else C_ACCENT(run_mode)
 
     w = term_width()
     lines = [
         dim("═" * w),
         f"  {bold('evidiff')}  {dim('·')}  {C_MUTED(truncate(goal, w - 30))}",
-        (f"  {C_ACCENT(run_mode)}"
+        (f"  {mode_render}"
          f"  {dim('·')}  {C_MUTED(str(tool_calls) + ' calls')}"
          f"  {dim('·')}  {C_MUTED('budget ' + str(budget))}"
          f"  {dim('·')}  {C_MUTED(str(len(children)) + ' subagents')}"
