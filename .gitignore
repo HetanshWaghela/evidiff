@@ -46,5 +46,14 @@ artifacts/runs/
 .DS_Store
 Thumbs.db
 
-# Local-only working docs (video script, plans, reviews) — not part of the project
+# Local-only working docs — kept on disk, never pushed to the public remote
 docs/
+ASSIGNMENT.md
+MEMO.md
+AGENTS.md
+COMPETITOR_ANALYSIS.md
+DOMAIN_RESEARCH.md
+IMPLEMENTATION_PROMPTS.md
+PLAN.md
+WEDGE_RESEARCH.md
+compound-engineering.local.md
