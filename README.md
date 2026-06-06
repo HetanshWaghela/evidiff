@@ -1,21 +1,28 @@
 # Evidiff
 
-Autonomous repository-automation and deep-research agent for evidence-backed
-dependency/API migrations.
+**Evidence-locked autonomous code migration.** Evidiff is an agent that performs
+dependency and API migrations and then *proves* them: every line it changes traces
+back through an unbroken chain of evidence — source document → claim → rule →
+repository usage → applied patch → passing test → independent reviewer — or the
+migration is not allowed to call itself done.
 
-## Overview
+It does real work, not a simulation. A live model selects and sequences the tools,
+the target repository is copied into an isolated workspace, the files are actually
+edited, `pytest` actually runs against the patched code, and a separate reviewer
+subagent inspects the result before anything is labeled **proven**.
 
-Evidiff turns upstream change research into an auditable migration patch. It ranks
-source evidence, extracts claims and rules, maps repository usages, applies exact
-edits inside an isolated workspace, runs real tests, obtains an isolated reviewer
-verdict, and writes a dossier where every applied hunk has a complete evidence
-path. A migration is labeled **proven** only when every applied hunk links through
-accepted source -> claim -> rule -> usage -> patch -> verification, and an
-independent reviewer accepts. It does real work: a live model selects and
-sequences the tools, the files are actually edited, and `pytest` actually runs.
+## Why
 
-A proven run can be published as a real pull request whose diff is the migration
-and whose body is the evidence dossier — for example:
+Automated migrations are easy to *attempt* and hard to *trust*. A patch that makes
+the tests green still leaves you asking: did it change the right things, for the
+right reasons, and can I see why? Evidiff treats that question as a first-class
+invariant. A migration is **proven** only when every applied hunk links through
+accepted `source → claim → rule → usage → patch → verification`, and an independent
+reviewer accepts. Any broken link fails closed to **unproven** — the agent cannot
+talk its way to done.
+
+A proven run can be turned into a real pull request whose diff *is* the migration
+and whose body *is* the evidence dossier — for example:
 https://github.com/HetanshWaghela/evidiff-pydantic-demo/pull/1
 
 ## Quick Start
@@ -28,7 +35,7 @@ pip install -e ".[dev]"
 python -m pytest
 python -m ruff check src tests
 
-# Deterministic, network-free demo (paymentsdk replay)
+# Deterministic, network-free demo (replays a full proven migration)
 python scripts/demo_paymentsdk_migration.py
 
 # Inspect the model-driven tool registry
@@ -47,81 +54,96 @@ evidiff eval --cases evals/cases.yaml
 
 ## Viewers
 
-Two read-only viewers render a run's event ledger and artifacts (they execute
-nothing — they replay a finished run):
+Two read-only viewers render a run's event ledger and artifacts. They execute
+nothing — they replay a finished run from its `events.jsonl` and artifact files.
 
-- **Web viewer** (`viewer/index.html`): a single-file, zero-backend viewer with
-  phase-by-phase **playback**. The evidence chain assembles in sync with the run;
-  clicking a patch hunk illuminates its full provenance.
-  ```bash
-  python -m http.server 8777
-  # open http://127.0.0.1:8777/viewer/index.html?run=/artifacts/runs/<run>
-  ```
-- **TUI viewer** (`python -m evidiff.viewer.tui <run_dir>`): the same state rail,
-  tool stream, and evidence expansion in the terminal.
+### Web viewer
+
+`viewer/index.html` — a single-file, zero-backend viewer with phase-by-phase
+**playback**. The evidence chain assembles in sync with the run, and clicking any
+patch hunk illuminates its full provenance.
+
+```bash
+python -m http.server 8777
+# then open:
+# http://127.0.0.1:8777/viewer/index.html?run=/artifacts/runs/<run>
+```
+
+Controls: **Space** play/pause · **← / →** step event · **[ / ]** step phase ·
+click a hunk to highlight its lineage.
+
+### Terminal viewer (TUI)
+
+`python -m evidiff.viewer.tui <run_dir>` — the same state rail, parent/child tool
+stream, source accept/reject moment, and hunk → evidence-chain expansion, in the
+terminal. The header truthfully shows **LIVE** (gold) vs **DETERMINISTIC REPLAY**.
+
+```bash
+# Interactive — press 1-9 to select a hunk and expand its evidence chain, q to quit
+python -m evidiff.viewer.tui artifacts/runs/live_badge_check
+
+# Non-interactive — render one hunk's full chain + diff (good for piping / screenshots)
+python -m evidiff.viewer.tui artifacts/runs/live_badge_check --hunk applied_272ba133f754
+```
 
 ## Architecture
 
 Evidiff implements six typed planes:
 
-1. **Evidence Plane** - source cards, migration claims
-2. **Rule Plane** - migration rules from source evidence
-3. **Repository Intelligence Plane** - usage matches, impact graphs
-4. **Transformation Plane** - migration recipes, patch hunks
-5. **Verification Plane** - test results, verification reports
-6. **Dossier Plane** - PR-ready migration dossiers
+1. **Evidence Plane** — source cards, migration claims
+2. **Rule Plane** — migration rules derived from source evidence
+3. **Repository Intelligence Plane** — usage matches, impact graphs
+4. **Transformation Plane** — migration recipes, patch hunks
+5. **Verification Plane** — test results, verification reports
+6. **Dossier Plane** — PR-ready migration dossiers
 
 Tool selection is model-driven and resolved through a registry; there is no
-hand-routed dispatch. Phase advancement requires a semantic gate — the agent
-cannot talk its way to "done." At evidence-critical points the runtime owns input
-composition so the chain stays intact even when a weaker model threads
-`$from_tool` references loosely.
+hand-routed dispatch. The agent moves through a state machine
+(`init → discover_repo → research_upstream → extract_rules → map_impact →
+plan_recipe → apply_patch → verify → review → dossier → done`), and each
+transition requires a **semantic gate**: the tool output must actually contain the
+artifact the phase promises, or the state machine refuses to advance.
 
-## Assignment Proof
-
-| Requirement | Executable proof |
-|---|---|
-| 50+ model-selected tools across 4+ namespaces | `evidiff tools --json` reports 76 tools across 10 namespaces; decisions resolve through the registry |
-| Isolated subagents | Runs spawn `source_researcher` and `migration_reviewer` child runtimes with scoped registries, budgets, and event ledgers; the reviewer is denied `apply_patch` |
-| 20+ call long-horizon run | The live pydantic migration and the deterministic demo each complete 20+ parent-visible calls with forced context compactions |
-| Production scaffolding | Typed errors, retry/backoff, rate limiting, JSONL events, OpenTelemetry adapter, Docker, evals, and unit/integration tests |
-| Composable tools | Integration tests validate source -> claim -> rule -> usage -> recipe -> patch -> verification -> dossier chains |
+At evidence-critical points the runtime owns input composition, so the chain stays
+intact even when a weaker model threads `$from_tool` references loosely. The model
+still chooses *which* tool and *when*; the runtime guarantees the *inputs* are the
+verified prior outputs.
 
 ## Tool Registry
 
 76 typed tools across 10 namespaces. `evidiff tools --json` reports the supported
-count and tiers rather than hiding placeholders.
+count and support tiers rather than hiding placeholders.
 
-| Namespace | Tools |
-|-----------|-------|
-| dependency | 9 |
-| research | 11 |
-| repo | 10 |
-| symbols | 7 |
-| migration | 8 |
-| tests | 8 |
-| report | 7 |
-| eval | 7 |
-| subagents | 4 |
-| github | 5 |
+| Namespace | Tools | Purpose |
+|-----------|-------|---------|
+| research | 11 | source extraction, ranking, claims |
+| repo | 10 | repository discovery and diffing |
+| dependency | 9 | manifest parsing, dependency location |
+| migration | 8 | rules, impact graph, recipe, patching |
+| tests | 8 | command detection, running, verification |
+| symbols | 7 | Python/TypeScript symbol analysis |
+| report | 7 | dossier and evidence-graph assembly |
+| eval | 7 | proof reconstruction from run artifacts |
+| github | 5 | clone, branch, commit/push, open PR |
+| subagents | 4 | spawn isolated child runtimes |
 
 ## Subagents
 
-Subagent types with scoped tool registries, isolated contexts, budgets, and
-structured immutable results:
+Subagent types run as real child runtimes with scoped tool registries, isolated
+contexts, budgets, event ledgers, and structured immutable results:
 
-- **source_researcher**: network/research tools only, cannot read the repo
-- **migration_reviewer**: diff/evidence tools only, cannot patch
-- **impact_analyst**: repo/symbol tools only, cannot patch
-- **test_failure_analyst**: test tools only, cannot patch
+- **source_researcher** — network/research tools only; cannot read the repo
+- **migration_reviewer** — diff/evidence tools only; **denied `apply_patch`**
+- **impact_analyst** — repo/symbol tools only; cannot patch
+- **test_failure_analyst** — test tools only; cannot patch
 
 ## GitHub Publishing
 
-`evidiff publish <run_dir> --repo OWNER/REPO` clones the target, applies the
-proven migrated files on a fresh branch, pushes, and opens a pull request whose
-body is the evidence dossier. It is **fail-closed**: it refuses to publish a run
-that is not proven (override with `--allow-unproven`). Use `--dry-run` to print
-every step without touching the network.
+`evidiff publish <run_dir> --repo OWNER/REPO` clones the target, applies the proven
+migrated files on a fresh branch, pushes, and opens a pull request whose body is
+the evidence dossier. It is **fail-closed**: it refuses to publish a run that is
+not proven (override with `--allow-unproven`). Use `--dry-run` to print every step
+without touching the network.
 
 ## Evaluation
 
@@ -130,9 +152,9 @@ evidiff eval --cases evals/cases.yaml
 ```
 
 The evaluator derives proof objects from run events and artifact manifests — it
-checks artifact hashes, child scope, applied-patch evidence, verification
-results, expected outcomes, and forbidden behaviors rather than trusting a claimed
-final status.
+checks artifact hashes, child scope, applied-patch evidence, verification results,
+expected outcomes, and forbidden behaviors rather than trusting a claimed final
+status.
 
 ## Deployment Check
 

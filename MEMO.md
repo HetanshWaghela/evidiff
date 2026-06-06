@@ -16,8 +16,8 @@ inspects it, and the result is written as an event ledger plus artifacts.
 
 The submission contains:
 
-- 71 typed tools across 9 namespaces, selected through model decisions and
-  registry lookup; 58 are supported and 13 are explicit unsupported contracts
+- 76 typed tools across 10 namespaces, selected through model decisions and
+  registry lookup; 63 are supported and the rest are explicit unsupported contracts
 - A state machine with semantic promotion gates and fail-closed completion: the
   agent cannot talk its way to "done"; each phase requires the artifact it promises
 - Real subagent child runtimes with scoped registries, budgets, event ledgers,
