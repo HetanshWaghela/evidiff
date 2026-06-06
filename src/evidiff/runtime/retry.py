@@ -27,11 +27,15 @@ async def retry_with_backoff(
             return await fn(args)
         except retryable_errors as e:
             last_error = e
+            if not should_retry(e, retry_policy):
+                raise
             if attempt < retry_policy.max_retries:
                 jitter = random.uniform(0, delay * 0.5)
                 await asyncio.sleep(delay + jitter)
                 delay = min(delay * 2, retry_policy.max_delay_seconds)
 
+    if last_error is None:
+        raise RuntimeError("Retry loop ended without a result or error")
     raise last_error
 
 

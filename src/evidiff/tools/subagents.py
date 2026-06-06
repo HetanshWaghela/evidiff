@@ -3,13 +3,17 @@ spawn_impact_analyst, spawn_test_failure_analyst."""
 
 from __future__ import annotations
 
-from typing import Any
+import uuid
+from typing import Any, Literal, TypeAlias
 
 from pydantic import BaseModel, Field
 
+from evidiff.models.migration import MigrationReviewVerdict
 from evidiff.runtime.registry import ToolSpec, SideEffect, RiskLevel, AgentState
 from evidiff.runtime.subagents import (
+    SubagentEnvelope,
     SubagentManager,
+    SubagentResultPayload,
     SOURCE_RESEARCHER_TOOLS,
     MIGRATION_REVIEWER_TOOLS,
     IMPACT_ANALYST_TOOLS,
@@ -20,28 +24,45 @@ from evidiff.runtime.subagents import (
 # --- Input/Output Models ---
 
 
+SpawnStatus: TypeAlias = Literal[
+    "pending", "completed", "blocked", "failed", "budget_exceeded", "error"
+]
+
+
+class SpawnSubagentOutput(BaseModel):
+    """Typed parent-facing result for a subagent spawn tool."""
+
+    envelope: SubagentEnvelope | None = None
+    result: SubagentResultPayload | None = None
+    status: SpawnStatus = "pending"
+    child_run_id: str = ""
+    error: str | None = None
+
+
 class SpawnSourceResearcherInput(BaseModel):
     task: str = ""
     input_artifact_ids: list[str] = Field(default_factory=list)
     budget_steps: int = 30
 
 
-class SpawnSourceResearcherOutput(BaseModel):
-    envelope: dict[str, Any] = Field(default_factory=dict)
-    status: str = "pending"
-    child_run_id: str = ""
+class SpawnSourceResearcherOutput(SpawnSubagentOutput):
+    """Typed source researcher spawn result."""
 
 
 class SpawnMigrationReviewerInput(BaseModel):
     task: str = ""
     input_artifact_ids: list[str] = Field(default_factory=list)
     budget_steps: int = 20
+    recipe: dict[str, Any] = Field(default_factory=dict)
+    evidence_graph: dict[str, Any] = Field(default_factory=dict)
+    applied_hunks: list[dict[str, Any]] = Field(default_factory=list)
+    verification_report: dict[str, Any] = Field(default_factory=dict)
 
 
-class SpawnMigrationReviewerOutput(BaseModel):
-    envelope: dict[str, Any] = Field(default_factory=dict)
-    status: str = "pending"
-    child_run_id: str = ""
+class SpawnMigrationReviewerOutput(SpawnSubagentOutput):
+    """Typed migration reviewer spawn result."""
+
+    review_verdict: MigrationReviewVerdict | None = None
 
 
 class SpawnImpactAnalystInput(BaseModel):
@@ -50,10 +71,8 @@ class SpawnImpactAnalystInput(BaseModel):
     budget_steps: int = 25
 
 
-class SpawnImpactAnalystOutput(BaseModel):
-    envelope: dict[str, Any] = Field(default_factory=dict)
-    status: str = "pending"
-    child_run_id: str = ""
+class SpawnImpactAnalystOutput(SpawnSubagentOutput):
+    """Typed impact analyst spawn result."""
 
 
 class SpawnTestFailureAnalystInput(BaseModel):
@@ -62,10 +81,8 @@ class SpawnTestFailureAnalystInput(BaseModel):
     budget_steps: int = 20
 
 
-class SpawnTestFailureAnalystOutput(BaseModel):
-    envelope: dict[str, Any] = Field(default_factory=dict)
-    status: str = "pending"
-    child_run_id: str = ""
+class SpawnTestFailureAnalystOutput(SpawnSubagentOutput):
+    """Typed test failure analyst spawn result."""
 
 
 # --- Tool implementations ---
@@ -80,7 +97,7 @@ async def spawn_source_researcher(
         return SpawnSourceResearcherOutput(
             status="error",
             child_run_id="",
-            envelope={"error": "SubagentManager not initialized"},
+            error="SubagentManager not initialized",
         )
 
     runtime, child_run_id = manager.create_child_runtime(
@@ -91,7 +108,7 @@ async def spawn_source_researcher(
         budget_steps=args.budget_steps,
     )
 
-    await manager.run_child(runtime, child_run_id)
+    child_result = await manager.run_child(runtime, child_run_id)
     envelope = manager.build_envelope(
         child_run_id=child_run_id,
         agent_name="source_researcher",
@@ -102,7 +119,8 @@ async def spawn_source_researcher(
     )
 
     return SpawnSourceResearcherOutput(
-        envelope=envelope.model_dump(),
+        envelope=envelope,
+        result=child_result.payload,
         status=envelope.final_status,
         child_run_id=child_run_id,
     )
@@ -117,29 +135,49 @@ async def spawn_migration_reviewer(
         return SpawnMigrationReviewerOutput(
             status="error",
             child_run_id="",
-            envelope={"error": "SubagentManager not initialized"},
+            error="SubagentManager not initialized",
         )
+
+    input_artifact_ids = list(args.input_artifact_ids)
+    review_inputs = {
+        "recipe": args.recipe,
+        "evidence_graph": args.evidence_graph,
+        "applied_hunks": args.applied_hunks,
+        "verification_report": args.verification_report,
+    }
+    if any(review_inputs.values()):
+        artifact_id = f"review_input_{uuid.uuid4().hex[:12]}"
+        manager.artifact_store.write_json(
+            artifact_id=artifact_id,
+            data=review_inputs,
+            artifact_type="review_inputs",
+            writer_tool="subagents.spawn_migration_reviewer",
+        )
+        input_artifact_ids.append(artifact_id)
 
     runtime, child_run_id = manager.create_child_runtime(
         agent_name="migration_reviewer",
         task=args.task,
         allowed_tools=MIGRATION_REVIEWER_TOOLS,
-        input_artifact_ids=args.input_artifact_ids,
+        input_artifact_ids=input_artifact_ids,
+        initial_tool_results={"subagents.review_input": {"output": review_inputs}},
         budget_steps=args.budget_steps,
     )
 
-    await manager.run_child(runtime, child_run_id)
+    child_result = await manager.run_child(runtime, child_run_id)
     envelope = manager.build_envelope(
         child_run_id=child_run_id,
         agent_name="migration_reviewer",
         task=args.task,
         allowed_tools=MIGRATION_REVIEWER_TOOLS,
         denied_tools=["migration.apply_patch", "migration.apply_recipe"],
-        input_artifact_ids=args.input_artifact_ids,
+        input_artifact_ids=input_artifact_ids,
     )
 
     return SpawnMigrationReviewerOutput(
-        envelope=envelope.model_dump(),
+        envelope=envelope,
+        result=child_result.payload,
+        review_verdict=child_result.payload.migration_review_verdict,
         status=envelope.final_status,
         child_run_id=child_run_id,
     )
@@ -154,7 +192,7 @@ async def spawn_impact_analyst(
         return SpawnImpactAnalystOutput(
             status="error",
             child_run_id="",
-            envelope={"error": "SubagentManager not initialized"},
+            error="SubagentManager not initialized",
         )
 
     runtime, child_run_id = manager.create_child_runtime(
@@ -165,7 +203,7 @@ async def spawn_impact_analyst(
         budget_steps=args.budget_steps,
     )
 
-    await manager.run_child(runtime, child_run_id)
+    child_result = await manager.run_child(runtime, child_run_id)
     envelope = manager.build_envelope(
         child_run_id=child_run_id,
         agent_name="impact_analyst",
@@ -176,7 +214,8 @@ async def spawn_impact_analyst(
     )
 
     return SpawnImpactAnalystOutput(
-        envelope=envelope.model_dump(),
+        envelope=envelope,
+        result=child_result.payload,
         status=envelope.final_status,
         child_run_id=child_run_id,
     )
@@ -191,7 +230,7 @@ async def spawn_test_failure_analyst(
         return SpawnTestFailureAnalystOutput(
             status="error",
             child_run_id="",
-            envelope={"error": "SubagentManager not initialized"},
+            error="SubagentManager not initialized",
         )
 
     runtime, child_run_id = manager.create_child_runtime(
@@ -202,7 +241,7 @@ async def spawn_test_failure_analyst(
         budget_steps=args.budget_steps,
     )
 
-    await manager.run_child(runtime, child_run_id)
+    child_result = await manager.run_child(runtime, child_run_id)
     envelope = manager.build_envelope(
         child_run_id=child_run_id,
         agent_name="test_failure_analyst",
@@ -213,7 +252,8 @@ async def spawn_test_failure_analyst(
     )
 
     return SpawnTestFailureAnalystOutput(
-        envelope=envelope.model_dump(),
+        envelope=envelope,
+        result=child_result.payload,
         status=envelope.final_status,
         child_run_id=child_run_id,
     )

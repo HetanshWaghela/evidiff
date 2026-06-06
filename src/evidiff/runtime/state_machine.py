@@ -68,6 +68,7 @@ GATES: dict[AgentState, str] = {
 STATE_SPECS: dict[AgentState, StateSpec] = {
     AgentState.INIT: StateSpec(
         state=AgentState.INIT,
+        visible_tool_names=["repo.prepare_workspace"],
         legal_next_states=[AgentState.DISCOVER_REPO],
         gate_name="",
     ),
@@ -77,6 +78,7 @@ STATE_SPECS: dict[AgentState, StateSpec] = {
             "dependency.detect_managers", "dependency.read_manifest",
             "dependency.read_lockfile", "dependency.list_dependencies",
             "dependency.locate_dependency", "dependency.compare_versions",
+            "repo.prepare_workspace",
             "repo.build_tree", "repo.detect_stack", "repo.search_text",
             "repo.read_file", "repo.read_files", "repo.find_configs",
             "repo.find_entrypoints",
@@ -88,10 +90,10 @@ STATE_SPECS: dict[AgentState, StateSpec] = {
     AgentState.RESEARCH_UPSTREAM: StateSpec(
         state=AgentState.RESEARCH_UPSTREAM,
         visible_tool_names=[
-            "research.search_web", "research.fetch_url",
             "research.fetch_release_notes", "research.fetch_changelog",
-            "research.fetch_migration_guide", "research.rank_sources",
+            "research.rank_sources",
             "research.extract_source_cards", "research.dedupe_sources",
+            "dependency.check_advisory",
             "subagents.spawn_source_researcher",
         ],
         legal_next_states=[AgentState.EXTRACT_RULES, AgentState.BLOCKED_EVIDENCE],
@@ -101,6 +103,7 @@ STATE_SPECS: dict[AgentState, StateSpec] = {
         state=AgentState.EXTRACT_RULES,
         visible_tool_names=[
             "research.extract_source_cards", "research.rank_sources",
+            "research.extract_claims",
             "migration.extract_rules", "migration.classify_breaking_changes",
         ],
         legal_next_states=[AgentState.MAP_IMPACT],
@@ -111,7 +114,6 @@ STATE_SPECS: dict[AgentState, StateSpec] = {
         visible_tool_names=[
             "repo.search_text", "repo.read_files", "repo.find_configs",
             "symbols.find_imports", "symbols.find_call_sites",
-            "symbols.find_definitions", "symbols.trace_call_path",
             "dependency.read_manifest", "dependency.locate_dependency",
             "migration.build_impact_graph",
             "tests.detect_commands",
@@ -132,7 +134,7 @@ STATE_SPECS: dict[AgentState, StateSpec] = {
     AgentState.APPLY_PATCH: StateSpec(
         state=AgentState.APPLY_PATCH,
         visible_tool_names=[
-            "migration.apply_recipe", "migration.apply_patch",
+            "migration.apply_recipe",
             "migration.validate_recipe",
         ],
         legal_next_states=[AgentState.VERIFY, AgentState.BLOCKED_POLICY],
@@ -142,8 +144,9 @@ STATE_SPECS: dict[AgentState, StateSpec] = {
         state=AgentState.VERIFY,
         visible_tool_names=[
             "tests.detect_commands", "tests.select_impacted_tests",
-            "tests.run_unit_tests", "tests.run_command",
+            "tests.run_unit_tests",
             "tests.analyze_failures", "tests.read_report",
+            "tests.build_verification_report",
         ],
         legal_next_states=[AgentState.REVIEW, AgentState.ANALYZE_FAILURE],
         gate_name="verification_report_exists",
@@ -163,6 +166,8 @@ STATE_SPECS: dict[AgentState, StateSpec] = {
             "repo.git_diff", "report.read_evidence_graph",
             "migration.review_patch_links",
             "tests.read_report",
+            "tests.build_verification_report",
+            "report.build_evidence_graph",
             "subagents.spawn_migration_reviewer",
         ],
         legal_next_states=[AgentState.DOSSIER, AgentState.PLAN_RECIPE],
@@ -172,8 +177,10 @@ STATE_SPECS: dict[AgentState, StateSpec] = {
         state=AgentState.DOSSIER,
         visible_tool_names=[
             "report.write_evidence_graph", "report.write_pr_dossier",
-            "report.write_risk_register", "report.write_memo",
+            "report.build_evidence_graph",
+            "report.write_risk_register",
             "report.export_trace",
+            "dependency.decision_score",
         ],
         legal_next_states=[AgentState.DONE],
         gate_name="dossier_complete",

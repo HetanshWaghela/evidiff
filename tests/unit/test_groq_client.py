@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from unittest.mock import AsyncMock, MagicMock
 
@@ -36,6 +38,7 @@ class TestGroqModelClient:
             base_url="https://api.groq.com/openai/v1",
             model_tool="test-model",
             model_structured="test-model",
+            max_retries=0,
         )
 
     @pytest.mark.asyncio
@@ -63,6 +66,32 @@ class TestGroqModelClient:
         assert decision.is_tool_call()
         assert decision.tool_name == "test.echo"
         assert decision.arguments == {"message": "hi"}
+
+    @pytest.mark.asyncio
+    async def test_dotted_registry_name_is_mapped_for_provider(self) -> None:
+        mock_resp = _mock_response(200, {
+            "choices": [{
+                "message": {
+                    "tool_calls": [{
+                        "function": {
+                            "name": "test__echo",
+                            "arguments": '{"message": "mapped"}',
+                        }
+                    }]
+                }
+            }]
+        })
+        self.client._client.post = AsyncMock(return_value=mock_resp)
+        tools = [ToolSpec(
+            name="test.echo", namespace="test",
+            input_model=EchoInput, output_model=EchoOutput,
+        )]
+
+        decision = await self.client.next_action("prompt", tools)
+        payload = self.client._client.post.call_args.kwargs["json"]
+
+        assert payload["tools"][0]["function"]["name"] == "test__echo"
+        assert decision.tool_name == "test.echo"
 
     @pytest.mark.asyncio
     async def test_final_result_parsing(self) -> None:
@@ -163,6 +192,69 @@ class TestGroqModelClient:
 
         with pytest.raises(ModelOutputError, match="Failed to parse"):
             await self.client.structured_output("prompt", {})
+
+    @pytest.mark.asyncio
+    async def test_tool_use_failed_400_is_recoverable(self) -> None:
+        """Groq 400 with code=tool_use_failed must return AgentDecision, not raise."""
+        failed_gen = json.dumps({
+            "name": "repo.read_file",
+            "arguments": {"path": "models.py", "repo_root": "/some/path"},
+        })
+        mock_resp = _mock_response(400, {
+            "error": {
+                "message": "Tool call validation failed: attempted to call tool 'repo.read_file' which was not in request.tools",
+                "type": "invalid_request_error",
+                "code": "tool_use_failed",
+                "failed_generation": failed_gen,
+            }
+        })
+        mock_resp.text = json.dumps(mock_resp.json.return_value)
+        self.client._client.post = AsyncMock(return_value=mock_resp)
+
+        tools = [ToolSpec(
+            name="test.echo", namespace="test",
+            input_model=EchoInput, output_model=EchoOutput,
+        )]
+        # Must NOT raise — returns a recoverable AgentDecision
+        decision = await self.client.next_action("prompt", tools)
+
+        assert decision.is_tool_call()
+        assert decision.tool_name == "repo.read_file"
+        assert decision.arguments.get("path") == "models.py"
+
+    @pytest.mark.asyncio
+    async def test_tool_use_failed_400_missing_failed_generation(self) -> None:
+        """tool_use_failed with no failed_generation returns __invalid_tool__ decision."""
+        mock_resp = _mock_response(400, {
+            "error": {
+                "message": "Tool call validation failed",
+                "type": "invalid_request_error",
+                "code": "tool_use_failed",
+            }
+        })
+        mock_resp.text = json.dumps(mock_resp.json.return_value)
+        self.client._client.post = AsyncMock(return_value=mock_resp)
+
+        decision = await self.client.next_action("prompt", [])
+
+        assert decision.is_tool_call()
+        assert decision.tool_name == "__invalid_tool__"
+
+    @pytest.mark.asyncio
+    async def test_other_400_still_raises_model_output_error(self) -> None:
+        """A 400 with a different code (e.g. auth error) must still raise ModelOutputError."""
+        mock_resp = _mock_response(400, {
+            "error": {
+                "message": "Invalid API key",
+                "type": "invalid_request_error",
+                "code": "invalid_api_key",
+            }
+        })
+        mock_resp.text = json.dumps(mock_resp.json.return_value)
+        self.client._client.post = AsyncMock(return_value=mock_resp)
+
+        with pytest.raises(ModelOutputError, match="Groq API 400"):
+            await self.client.next_action("prompt", [])
 
     @pytest.mark.asyncio
     async def test_arguments_as_dict_not_string(self) -> None:

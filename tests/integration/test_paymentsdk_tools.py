@@ -7,7 +7,14 @@ from pathlib import Path
 import pytest
 
 from evidiff.tools.dependency import ReadManifestInput, LocateDependencyInput, read_manifest, locate_dependency
-from evidiff.tools.research import ExtractSourceCardsInput, RankSourcesInput, extract_source_cards, rank_sources
+from evidiff.tools.research import (
+    ExtractClaimsInput,
+    ExtractSourceCardsInput,
+    RankSourcesInput,
+    extract_claims,
+    extract_source_cards,
+    rank_sources,
+)
 from evidiff.tools.repo import SearchTextInput, search_text
 from evidiff.tools.symbols import FindImportsInput, FindCallSitesInput, find_imports, find_call_sites
 from evidiff.tools.migration import (
@@ -74,8 +81,10 @@ class TestRuleExtraction:
     @pytest.mark.asyncio
     async def test_extract_rules_from_sources(self):
         cards_result = await extract_source_cards(ExtractSourceCardsInput(corpus_dir=UPSTREAM))
+        rank_result = await rank_sources(RankSourcesInput(source_cards=cards_result.source_cards))
+        claims_result = await extract_claims(ExtractClaimsInput(source_cards=rank_result.accepted))
         rules_result = await extract_rules(ExtractRulesInput(
-            source_cards=cards_result.source_cards,
+            claims=claims_result.claims,
             dependency_name="paymentsdk",
         ))
         assert rules_result.total_extracted > 0
@@ -140,8 +149,10 @@ class TestRecipeAndPatch:
     @pytest.mark.asyncio
     async def test_generate_recipe(self):
         cards_result = await extract_source_cards(ExtractSourceCardsInput(corpus_dir=UPSTREAM))
+        rank_result = await rank_sources(RankSourcesInput(source_cards=cards_result.source_cards))
+        claims_result = await extract_claims(ExtractClaimsInput(source_cards=rank_result.accepted))
         rules_result = await extract_rules(ExtractRulesInput(
-            source_cards=cards_result.source_cards,
+            claims=claims_result.claims,
             dependency_name="paymentsdk",
         ))
         search_result = await search_text(SearchTextInput(repo_root=SHOP_APP, pattern="paymentsdk"))
@@ -158,11 +169,14 @@ class TestRecipeAndPatch:
         impact_result = await build_impact_graph(BuildImpactGraphInput(
             rules=rules_result.rules,
             usage_matches=usage_matches,
+            repo_root=SHOP_APP,
         ))
 
         recipe_result = await generate_recipe(GenerateRecipeInput(
             rules=rules_result.rules,
+            claims=claims_result.claims,
             impact_graph=impact_result.impact_graph,
+            repo_root=SHOP_APP,
         ))
         assert recipe_result.hunk_count > 0
 
@@ -195,8 +209,8 @@ class TestRecipeAndPatch:
             }]
         }
         result = await review_patch_links(ReviewPatchLinksInput(recipe=recipe))
-        assert result.complete is True
-        assert result.coverage == 1.0
+        assert result.complete is False
+        assert "Verification did not pass" in result.missing_links
 
 
 class TestVerification:
@@ -217,7 +231,10 @@ class TestVerification:
 
 class TestReport:
     @pytest.mark.asyncio
-    async def test_write_dossier_with_evidence_links(self):
+    async def test_write_dossier_with_evidence_links(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.chdir(tmp_path)
         recipe = {
             "hunk_plans": [{
                 "id": "hunk_001",
@@ -233,7 +250,7 @@ class TestReport:
             dependency_change="paymentsdk 1.4.0 -> 2.0.0",
             recipe=recipe,
             verification_report={"passed": True},
-            output_path="/tmp/test_paymentsdk_dossier.md",
+            output_path=str(tmp_path / "test_paymentsdk_dossier.md"),
         ))
         assert result.written is True
-        assert result.risk_category == "proven"
+        assert result.risk_category == "unproven"

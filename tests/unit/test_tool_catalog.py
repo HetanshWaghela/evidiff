@@ -14,10 +14,6 @@ class TestToolCatalog:
         catalog = build_tool_catalog()
         assert len(catalog) >= 50
 
-    def test_catalog_has_67_tools(self) -> None:
-        catalog = build_tool_catalog()
-        assert len(catalog) == 67
-
     def test_catalog_has_4_plus_namespaces(self) -> None:
         catalog = build_tool_catalog()
         namespaces = set(t.namespace for t in catalog)
@@ -39,7 +35,7 @@ class TestToolCatalog:
         reg = ToolRegistry()
         for spec in catalog:
             reg.register(spec)
-        assert reg.tool_count() == 67
+        assert reg.tool_count() >= 50
         assert reg.namespace_count() >= 4
 
     def test_tier_a_tools_have_implementations(self) -> None:
@@ -65,7 +61,7 @@ class TestToolCatalog:
 
     def test_tier_c_tools_return_unsupported(self) -> None:
         tier_c_names = [
-            "dependency.detect_managers", "research.search_web", "repo.build_tree",
+            "research.search_web",
             "symbols.parse_typescript", "eval.load_cases", "subagents.spawn_source_researcher",
         ]
         catalog = build_tool_catalog()
@@ -79,7 +75,7 @@ class TestToolCatalog:
     async def test_tier_c_tools_return_unsupported_output(self) -> None:
         catalog = build_tool_catalog()
         catalog_map = {t.name: t for t in catalog}
-        spec = catalog_map["dependency.detect_managers"]
+        spec = catalog_map["research.search_web"]
         result = await spec._impl(spec.input_model())
         assert isinstance(result, UnsupportedOutput)
         assert result.status == "unsupported_in_demo"
@@ -105,6 +101,17 @@ class TestToolCatalog:
             assert spec.description
             assert spec.input_model is not None
             assert spec.output_model is not None
+
+    def test_catalog_declares_capability_tiers_and_composition(self) -> None:
+        catalog = build_tool_catalog()
+        by_name = {spec.name: spec for spec in catalog}
+        assert sum(spec.supported for spec in catalog) >= 50
+        assert all(not spec.visible_in_states for spec in catalog if not spec.supported)
+        assert "migration.validate_recipe" in by_name["migration.generate_recipe"].composes_with
+        assert "report.write_pr_dossier" in by_name[
+            "subagents.spawn_migration_reviewer"
+        ].composes_with
+        assert by_name["migration.validate_recipe"].promotes_to.value == "apply_patch"
 
     def test_migration_namespace_complete(self) -> None:
         """Migration namespace should have all 8 tools."""

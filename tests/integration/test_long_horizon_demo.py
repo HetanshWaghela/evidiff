@@ -11,16 +11,18 @@ from evidiff.runtime.context import ContextManager, WorkingMemory
 from evidiff.runtime.events import EventType
 from evidiff.runtime.model_client import FakeModelClient
 from evidiff.runtime.registry import ToolRegistry
+from evidiff.runtime.subagents import SubagentManager
 from evidiff.demo.scripted_runs import paymentsdk_v2_migration_script
-from evidiff.tools import ALL_TOOLS
+from evidiff.demo.scripted_runs import subagent_child_script
+from evidiff.tools.catalog import build_tool_catalog
 
 
 # --- Helpers ---
 
 
-def _build_registry() -> ToolRegistry:
+def _build_registry(manager: SubagentManager) -> ToolRegistry:
     reg = ToolRegistry()
-    for spec in ALL_TOOLS:
+    for spec in build_tool_catalog(subagent_manager=manager):
         reg.register(spec)
     return reg
 
@@ -29,7 +31,13 @@ async def _run_demo(tmp_path: Path) -> tuple[AgentRuntime, list]:
     """Run the full demo script and return runtime + decisions."""
     decisions = paymentsdk_v2_migration_script()
     model_client = FakeModelClient(decisions)
-    registry = _build_registry()
+    manager = SubagentManager(
+        model_client=FakeModelClient(),
+        parent_run_id="test_parent",
+        artifact_root=tmp_path / "subagents",
+        child_decision_factory=subagent_child_script,
+    )
+    registry = _build_registry(manager)
 
     budget = RunBudget(max_steps=50, remaining_steps=50)
     runtime = AgentRuntime(
@@ -41,6 +49,13 @@ async def _run_demo(tmp_path: Path) -> tuple[AgentRuntime, list]:
 
     await runtime.run()
     return runtime, decisions
+
+
+def _tool_output(runtime: AgentRuntime, tool_name: str) -> dict:
+    for event in reversed(runtime.events):
+        if event.event_type == EventType.TOOL_RESULT and event.tool_name == tool_name:
+            return event.result["output"]
+    raise AssertionError(f"Missing tool result: {tool_name}")
 
 
 # --- Test Demo Tool Call Count ---
@@ -59,6 +74,24 @@ class TestDemoToolCalls:
         assert runtime.state.done
         assert runtime.state.terminal_result is not None
         assert runtime.state.terminal_result.status == "completed"
+        assert not [e for e in runtime.events if e.event_type == EventType.TOOL_ERROR]
+
+    @pytest.mark.asyncio
+    async def test_demo_produces_real_proof_objects(self, tmp_path: Path) -> None:
+        runtime, _ = await _run_demo(tmp_path)
+        patch = _tool_output(runtime, "migration.apply_recipe")
+        verification = _tool_output(runtime, "tests.build_verification_report")
+        graph = _tool_output(runtime, "report.build_evidence_graph")
+        reviewer = _tool_output(runtime, "subagents.spawn_migration_reviewer")
+        dossier = _tool_output(runtime, "report.write_pr_dossier")
+
+        assert patch["applied"] is True
+        assert patch["unified_diff"]
+        assert verification["verification_report"]["passed"] is True
+        assert graph["complete"] is True
+        assert graph["coverage"] == 1.0
+        assert reviewer["review_verdict"]["recommendation"] == "accept"
+        assert dossier["risk_category"] == "proven"
 
 
 # --- Test Subagent Runs ---
@@ -112,8 +145,19 @@ class TestContextCompaction:
             max_events_before_compact=10,
         )
         compaction_event = context_manager.compact(runtime.events, runtime.state.run_id)
-        # Artifacts should be tracked
-        assert isinstance(compaction_event.artifact_refs, list)
+        assert compaction_event.artifact_refs
+
+    @pytest.mark.asyncio
+    async def test_compaction_is_incremental_not_repeated_for_same_events(
+        self, tmp_path: Path
+    ) -> None:
+        runtime, _ = await _run_demo(tmp_path)
+        context_manager = ContextManager(artifact_root=tmp_path, max_events_before_compact=10)
+        first = context_manager.compact(runtime.events, runtime.state.run_id)
+        assert first.events_compacted == len(runtime.events)
+        assert context_manager.should_compact(runtime.events) is False
+        second = context_manager.compact(runtime.events, runtime.state.run_id)
+        assert second.events_compacted == 0
 
     @pytest.mark.asyncio
     async def test_working_memory_tracks_artifacts(self, tmp_path: Path) -> None:
@@ -181,9 +225,12 @@ class TestDossier:
         assert 'report.write_pr_dossier' in tool_names
 
     @pytest.mark.asyncio
-    async def test_dossier_has_risk_category(self, tmp_path: Path) -> None:
+    async def test_dossier_has_risk_category(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         # The dossier tool should produce output with risk_category
         from evidiff.tools.report import write_pr_dossier, WritePrDossierInput
+        monkeypatch.chdir(tmp_path)
 
         result = await write_pr_dossier(WritePrDossierInput(
             summary="Test migration",

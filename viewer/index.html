@@ -1,0 +1,1467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Evidiff — Evidence Viewer</title>
+<style>
+  /* ── DESIGN TOKENS ──────────────────────────────────────────── */
+  :root {
+    --bg:          #f7f6f3;       /* warm off-white */
+    --surface:     #ffffff;
+    --border:      #e2e0db;
+    --border-muted:#ece9e4;
+    --text:        #1a1916;
+    --text-muted:  #6b6860;
+    --text-micro:  #9a9790;
+    --accent:      #3b5bdb;       /* single accent — indigo */
+    --accent-soft: #eef1ff;
+    --green:       #1a6b3c;       /* PROVEN — used once */
+    --green-bg:    #ecfdf5;
+    --red:         #b91c1c;       /* REJECTED — used once */
+    --red-bg:      #fef2f2;
+    --mono:        "Berkeley Mono", "JetBrains Mono", ui-monospace, "Cascadia Code", monospace;
+    --child-tint:  #f0f4ff;      /* single subtle tint for child lanes */
+    --transition:  cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  /* ── RESET ──────────────────────────────────────────────────── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, "Inter", "Helvetica Neue", sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text);
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── TYPOGRAPHY ─────────────────────────────────────────────── */
+  .mono { font-family: var(--mono); font-size: 11.5px; }
+  .label { font-size: 10px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-micro); }
+  .micro { font-size: 10px; color: var(--text-muted); }
+
+  /* ── HEADER ─────────────────────────────────────────────────── */
+  #header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    flex-shrink: 0;
+    min-height: 52px;
+  }
+  #header .logo { font-weight: 700; font-size: 14px; letter-spacing: -0.01em; }
+  #header .goal {
+    flex: 1;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 8px; border-radius: 4px;
+    font-size: 10px; font-weight: 600; letter-spacing: 0.03em;
+    border: 1px solid var(--border);
+    color: var(--text-muted); background: var(--bg);
+    white-space: nowrap;
+  }
+  .badge.proven { color: var(--green); background: var(--green-bg); border-color: #a7f3d0; }
+  .badge.unproven { color: var(--text-muted); background: var(--bg); }
+  .badge.replay { color: var(--accent); background: var(--accent-soft); border-color: #c5d0ff; }
+  .badge.live { color: #b45309; background: #fffbeb; border-color: #fde68a; }
+
+  /* ── LOADER ─────────────────────────────────────────────────── */
+  #loader {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+  }
+  #loader h2 { font-size: 16px; font-weight: 600; }
+  #loader p { color: var(--text-muted); font-size: 13px; }
+  .drop-zone {
+    border: 2px dashed var(--border);
+    border-radius: 8px;
+    padding: 40px 60px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .drop-zone:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .drop-zone input { display: none; }
+  #url-form { display: flex; gap: 8px; margin-top: 12px; }
+  #url-form input {
+    flex: 1; padding: 7px 10px;
+    border: 1px solid var(--border); border-radius: 6px;
+    font-size: 12px; background: var(--surface);
+    color: var(--text); font-family: var(--mono);
+    min-width: 320px;
+  }
+  button {
+    padding: 7px 14px; border-radius: 6px; border: 1px solid var(--border);
+    font-size: 12px; cursor: pointer; background: var(--surface); color: var(--text);
+    font-family: inherit;
+  }
+  button:hover { background: var(--bg); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.primary:hover { background: #2f4ac7; }
+
+  /* ── MAIN LAYOUT ────────────────────────────────────────────── */
+  #app {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr) 340px;
+    grid-template-rows: minmax(0, 1.35fr) minmax(0, 1fr);
+    grid-template-areas:
+      "rail evidence stream"
+      "rail bottom   stream";
+    overflow: hidden;
+  }
+  #app.hidden { display: none; }
+
+  /* ── LEFT: STATE RAIL ───────────────────────────────────────── */
+  #rail {
+    grid-area: rail;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 16px 0;
+    overflow-y: auto;
+  }
+  .rail-section { padding: 0 12px 8px; }
+  .rail-section .label { margin-bottom: 8px; display: block; }
+  .state-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 10px; border-radius: 6px; margin-bottom: 1px;
+    cursor: default;
+    opacity: 0.4;
+    transition: opacity 0.6s var(--transition), background 0.3s;
+  }
+  .state-item.reached { opacity: 1; }
+  .state-item.active { opacity: 1; background: var(--accent-soft); }
+  .state-item.blocked { opacity: 1; background: var(--red-bg); }
+  .state-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--border); flex-shrink: 0;
+    transition: background 0.6s var(--transition);
+  }
+  .state-item.reached .state-dot { background: var(--accent); }
+  .state-item.active .state-dot { background: var(--accent); }
+  .state-item.done .state-dot { background: var(--green); }
+  .state-item.blocked .state-dot { background: var(--red); }
+  .state-name { font-size: 11px; font-weight: 500; color: var(--text); }
+  .state-item.reached .state-name { color: var(--text); }
+
+  /* ── RIGHT: EVENT LEDGER (supporting cast) ──────────────────── */
+  #stream {
+    grid-area: stream;
+    overflow-y: auto;
+    padding: 16px;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+  }
+  .lane-label {
+    display: flex; align-items: center; gap: 8px;
+    margin-bottom: 10px; margin-top: 4px;
+  }
+  .lane-badge {
+    font-size: 9px; font-weight: 700; letter-spacing: 0.08em;
+    text-transform: uppercase; padding: 2px 6px; border-radius: 3px;
+    background: var(--border); color: var(--text-muted);
+  }
+  .lane-badge.parent { background: #e8eaf0; color: var(--accent); }
+  .lane-badge.child { background: var(--child-tint); color: #3730a3; }
+
+  .child-block {
+    background: var(--child-tint);
+    border: 1px solid #c7d2fe;
+    border-radius: 8px;
+    padding: 12px;
+    margin: 8px 0 8px 20px;
+  }
+  .child-header {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
+  }
+  .child-id { font-family: var(--mono); font-size: 10px; color: #3730a3; font-weight: 600; }
+  .child-task { font-size: 11px; color: var(--text-muted); }
+  .allowed-tools, .denied-tools {
+    display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px;
+  }
+  .tool-tag {
+    font-family: var(--mono); font-size: 9.5px; padding: 1px 5px;
+    border-radius: 3px; background: var(--surface); border: 1px solid var(--border);
+    color: var(--text-muted);
+  }
+  .tool-tag.denied { background: var(--red-bg); border-color: #fca5a5; color: var(--red); text-decoration: line-through; }
+
+  .event-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 9px 12px;
+    margin-bottom: 5px;
+    cursor: pointer;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  .event-card:hover { border-color: var(--accent); }
+  .event-card.highlighted { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .event-card.state-transition { border-left: 3px solid var(--accent); }
+  .event-card.state-transition.gate-fail { border-left-color: var(--red); }
+
+  .event-header { display: flex; align-items: center; gap: 8px; }
+  .event-type {
+    font-size: 9.5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase;
+    padding: 1px 5px; border-radius: 3px; background: var(--bg); color: var(--text-muted);
+  }
+  .event-type.tool-call { background: #faf5ff; color: #6d28d9; }
+  .event-type.tool-result { background: #f0fdf4; color: #166534; }
+  .event-type.model-call { background: #fff7ed; color: #9a3412; }
+  .event-type.state-trans { background: var(--accent-soft); color: var(--accent); }
+  .event-type.run-event { background: var(--bg); color: var(--text-micro); }
+  .event-tool { font-family: var(--mono); font-size: 11px; font-weight: 600; }
+  .event-duration { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--text-micro); }
+  .event-meta { font-size: 10px; color: var(--text-muted); margin-top: 3px; }
+  .from-tool-ref {
+    display: inline-flex; align-items: center; gap: 3px;
+    background: #fef9c3; border: 1px solid #fde047; border-radius: 3px;
+    padding: 1px 5px; font-family: var(--mono); font-size: 9.5px;
+    color: #854d0e;
+  }
+  .from-tool-ref::before { content: "← "; }
+  .stale-rejected {
+    display: flex; align-items: center; gap: 6px;
+    padding: 5px 8px; border-radius: 5px;
+    background: var(--red-bg); border: 1px solid #fca5a5;
+    font-size: 10px; color: var(--red); margin-top: 4px;
+  }
+
+  /* ── CENTER (HERO): EVIDENCE CHAIN ──────────────────────────── */
+  #evidence {
+    grid-area: evidence;
+    background: var(--bg);
+    padding: 22px 24px 8px;
+    overflow-y: auto;
+  }
+  /* The hero content sits as a calm, centered "case file" column rather than
+     stretching edge to edge — readable width, generous surrounding whitespace. */
+  #evidence > * { max-width: 560px; margin-left: auto; margin-right: auto; }
+  #evidence h3 { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-micro); margin-bottom: 14px; }
+  .ev-chain { display: flex; flex-direction: column; gap: 0; }
+  .ev-node {
+    display: grid;
+    grid-template-columns: 78px 1fr minmax(0, 150px);
+    align-items: center;
+    column-gap: 12px;
+    padding: 9px 12px; border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    transition: border-color 0.4s var(--transition), background 0.4s var(--transition);
+    cursor: pointer;
+  }
+  .ev-node.lit { border-color: var(--accent); background: var(--accent-soft); }
+  .ev-node.lit.source { border-color: #3b82f6; background: #eff6ff; }
+  .ev-node.lit.rejected-source { border-color: var(--red); background: var(--red-bg); }
+  .ev-node.lit.claim { border-color: #7c3aed; background: #f5f3ff; }
+  .ev-node.lit.rule { border-color: #0369a1; background: #f0f9ff; }
+  .ev-node.lit.usage { border-color: #0891b2; background: #ecfeff; }
+  .ev-node.lit.hunk { border-color: var(--accent); background: var(--accent-soft); }
+  .ev-node.lit.verification { border-color: var(--green); background: var(--green-bg); }
+  .ev-node.lit.reviewer { border-color: var(--green); background: var(--green-bg); }
+  /* Dimmed when another hunk's lineage is in focus. */
+  .ev-node.dim { opacity: 0.32; }
+  .ev-arrow {
+    width: 1px; height: 12px; background: var(--border);
+    margin: 0 0 0 38px; transition: background 0.4s;
+  }
+  .ev-arrow.lit { background: var(--accent); }
+  .ev-node-kind {
+    font-size: 8.5px; font-weight: 700; letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--text-micro);
+    text-align: center; padding: 2px 0; border-radius: 4px;
+    background: var(--bg);
+  }
+  .ev-node-label { font-family: var(--mono); font-size: 11px; word-break: break-word; line-height: 1.35; }
+  .ev-node-meta { font-size: 9.5px; color: var(--text-muted); text-align: right; line-height: 1.3; }
+  .ev-node-score {
+    display: inline-block; font-size: 9px; font-weight: 600;
+    padding: 1px 5px; border-radius: 3px;
+    background: var(--bg);
+  }
+  .placeholder { color: var(--text-muted); font-size: 12px; padding: 20px 0; line-height: 1.7; }
+
+  /* ── CENTER-BOTTOM: DIFF + VERDICT (the proof payload) ──────── */
+  #bottom {
+    grid-area: bottom;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    overflow-y: auto;
+    padding: 16px 24px 18px;
+  }
+  #bottom > * { max-width: 560px; margin-left: auto; margin-right: auto; }
+  #bottom h3 { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-micro); margin-bottom: 10px; }
+  .hunk-selector { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+  .hunk-btn {
+    font-family: var(--mono); font-size: 10px; padding: 3px 8px;
+    border-radius: 4px; border: 1px solid var(--border);
+    cursor: pointer; background: var(--bg); color: var(--text-muted);
+    transition: all 0.15s;
+  }
+  .hunk-btn.active, .hunk-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .diff-block { font-family: var(--mono); font-size: 11px; line-height: 1.6; }
+  .diff-block .add { color: var(--green); background: #f0fdf4; }
+  .diff-block .del { color: var(--red); background: var(--red-bg); text-decoration: line-through; }
+  .diff-block .ctx { color: var(--text-muted); }
+  .verdict-bar {
+    display: flex; align-items: center; gap: 10px; margin-top: 10px;
+    padding: 8px 12px; border-radius: 6px;
+    background: var(--green-bg); border: 1px solid #a7f3d0;
+    font-size: 11px;
+  }
+  .verdict-bar .v-label { font-weight: 700; color: var(--green); }
+  .verdict-bar .v-text { color: var(--text); }
+  .verdict-bar.unproven { background: var(--bg); border-color: var(--border); }
+  .verdict-bar.unproven .v-label { color: var(--text-muted); }
+
+  /* ── PLAYBACK BAR (sequential demo) ─────────────────────────── */
+  #playbar {
+    flex-shrink: 0;
+    display: flex; align-items: center; gap: 16px;
+    padding: 9px 18px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+  }
+  #playbar.hidden { display: none; }
+  .pb-controls { display: flex; align-items: center; gap: 4px; }
+  .pb-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 30px; height: 28px; padding: 0 8px;
+    border: 1px solid var(--border); border-radius: 6px;
+    background: var(--bg); color: var(--text-muted);
+    font-size: 12px; cursor: pointer; transition: all 0.15s;
+  }
+  .pb-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .pb-btn.pb-primary {
+    background: var(--accent); border-color: var(--accent); color: #fff;
+    min-width: 38px; font-size: 13px;
+  }
+  .pb-btn.pb-primary:hover { background: var(--accent); opacity: 0.9; }
+  .pb-status { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .pb-phase-label { font-size: 9px; font-weight: 700; letter-spacing: 0.07em; color: var(--text-micro); }
+  .pb-phase {
+    font-size: 12px; font-weight: 600; color: var(--accent);
+    text-transform: capitalize; white-space: nowrap;
+  }
+  .pb-action {
+    font-family: var(--mono); font-size: 10.5px; color: var(--text-muted);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  #pb-scrub { flex: 1; accent-color: var(--accent); height: 4px; cursor: pointer; }
+  .pb-count { font-family: var(--mono); font-size: 10.5px; color: var(--text-micro); white-space: nowrap; }
+
+  /* Rail: future (not-yet-reached) states are a calm roadmap; the current one
+     gets a soft ring so "where are we now" is unmistakable during a demo. */
+  .state-item.future { opacity: 0.32; }
+  .state-item.future .state-name { color: var(--text-muted); }
+  .state-item.active {
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .state-item.active .state-dot {
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .event-newest { box-shadow: inset 0 0 0 1px var(--accent); border-radius: 7px; }
+
+  /* ── SCROLLBARS ─────────────────────────────────────────────── */
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border-muted); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<div id="header">
+  <span class="logo">evidiff</span>
+  <span class="goal" id="hdr-goal">—</span>
+  <span class="badge" id="hdr-mode">REPLAY</span>
+  <span class="badge" id="hdr-tools">0 tool calls</span>
+  <span class="badge" id="hdr-budget">— budget</span>
+  <span class="badge" id="hdr-subagents">0 subagents</span>
+  <span class="badge unproven" id="hdr-proof">UNPROVEN</span>
+</div>
+
+<!-- LOADER -->
+<div id="loader">
+  <h2>Open a run directory</h2>
+  <p>Select the <strong>events.jsonl</strong> and supporting files from a run directory, or provide a path.</p>
+  <div class="drop-zone" onclick="document.getElementById('file-input').click()">
+    <input type="file" id="file-input" multiple accept=".jsonl,.json,.md">
+    <span style="font-size:13px; color:var(--text-muted)">Click to select all files in a run directory</span>
+    <br><span class="micro" style="margin-top:6px;display:block">events.jsonl · evidence_graph.json · manifest.json · child_*/events.jsonl · etc.</span>
+  </div>
+  <div style="text-align:center; color:var(--text-muted); font-size:11px;">— or use a ?run= path param in a local server context —</div>
+  <button class="primary" onclick="loadDemo()">Load embedded demo (final_cli)</button>
+</div>
+
+<!-- MAIN APP -->
+<div id="app" class="hidden">
+  <div id="rail">
+    <div class="rail-section">
+      <span class="label">Agent States</span>
+      <div id="state-list"></div>
+    </div>
+    <div class="rail-section" style="margin-top:12px;">
+      <span class="label">Children</span>
+      <div id="child-list" style="font-size:11px;"></div>
+    </div>
+  </div>
+  <div id="stream"></div>
+  <div id="evidence">
+    <h3>Evidence Chain</h3>
+    <div id="ev-content">
+      <div class="placeholder">Click an applied patch hunk in the stream to illuminate its full evidence chain — from official source through to reviewer acceptance.</div>
+    </div>
+  </div>
+  <div id="bottom">
+    <h3>Patch Hunks</h3>
+    <div id="hunk-selector" class="hunk-selector"></div>
+    <div id="diff-content"></div>
+    <div id="verdict-bar"></div>
+  </div>
+</div>
+
+<!-- PLAYBACK BAR (sequential demo) -->
+<div id="playbar" class="hidden">
+  <div class="pb-controls">
+    <button class="pb-btn" id="pb-restart" title="Restart">⏮</button>
+    <button class="pb-btn" id="pb-prev-phase" title="Previous phase">◀◀</button>
+    <button class="pb-btn pb-primary" id="pb-play" title="Play / pause">▶</button>
+    <button class="pb-btn" id="pb-next-phase" title="Next phase">▶▶</button>
+    <button class="pb-btn" id="pb-end" title="Jump to end">⏭</button>
+  </div>
+  <div class="pb-status">
+    <span class="pb-phase-label">PHASE</span>
+    <span id="pb-phase" class="pb-phase">init</span>
+    <span id="pb-action" class="pb-action"></span>
+  </div>
+  <input type="range" id="pb-scrub" min="1" value="1" step="1">
+  <span id="pb-count" class="pb-count">— / —</span>
+</div>
+
+<script>
+// ─── STATE ──────────────────────────────────────────────────────────────────
+const STATE = {
+  events: [],         // parent events (full, chronological)
+  children: {},       // child_id → {events, registry}
+  evidenceGraph: null,
+  fullGraph: null,    // the complete evidence graph (for the END of playback)
+  manifest: null,
+  reviewerResult: null,
+  selectedHunk: null,
+  reachedStates: new Set(),
+  // ── Playback (sequential demo) ──────────────────────────────────────────
+  cursor: null,       // # of parent events revealed; null = show everything
+  playing: false,
+  timer: null,
+  speedMs: 900,       // dwell between steps while playing (slow, calm)
+  hunkFocused: false, // true only after the user clicks a hunk to focus its path
+  stateOrder: [
+    'init','discover_repo','research_upstream','extract_rules',
+    'map_impact','plan_recipe','apply_patch','verify',
+    'analyze_failure','review','dossier','done',
+    'blocked_policy','blocked_evidence','blocked_budget'
+  ],
+};
+
+// ─── FILE LOADING ────────────────────────────────────────────────────────────
+document.getElementById('file-input').addEventListener('change', async e => {
+  const files = Array.from(e.target.files);
+  await loadFiles(files);
+});
+
+async function readFile(file) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = e => res(e.target.result);
+    r.onerror = rej;
+    r.readAsText(file);
+  });
+}
+
+// Reconstruct the evidence graph from the parent event stream. Real runs prove
+// the migration via the dossier and don't always persist evidence_graph.json,
+// but report.build_evidence_graph records the full {nodes, edges} graph in its
+// tool.result — so the hero interaction works from events.jsonl alone.
+function deriveEvidenceGraphFromEvents(events) {
+  let graph = null;
+  for (const e of events) {
+    if (e.event_type === 'tool.result' && e.tool_name === 'report.build_evidence_graph') {
+      const out = (e.result && e.result.output) || {};
+      const g = out.evidence_graph || out;
+      if (g && Array.isArray(g.nodes) && Array.isArray(g.edges)) graph = g;
+    }
+  }
+  return graph;
+}
+
+async function loadFiles(files) {
+  const byName = {};
+  for (const f of files) { byName[f.name] = f; }
+  const byPath = {};
+  for (const f of files) { byPath[f.webkitRelativePath || f.name] = f; }
+
+  // parse events.jsonl
+  const evFile = files.find(f => f.name === 'events.jsonl' && !f.webkitRelativePath.includes('child_'));
+  if (!evFile) { alert('Please include events.jsonl'); return; }
+  const evText = await readFile(evFile);
+  STATE.events = evText.trim().split('\n').filter(Boolean).map(l => JSON.parse(l));
+
+  // evidence_graph.json (optional) — else reconstruct from the event stream.
+  const egFile = files.find(f => f.name === 'evidence_graph.json');
+  if (egFile) STATE.evidenceGraph = JSON.parse(await readFile(egFile));
+  if (!STATE.evidenceGraph) STATE.evidenceGraph = deriveEvidenceGraphFromEvents(STATE.events);
+
+  // manifest.json
+  const mFile = files.find(f => f.name === 'manifest.json');
+  if (mFile) STATE.manifest = JSON.parse(await readFile(mFile));
+
+  // child events and registries
+  for (const f of files) {
+    const path = f.webkitRelativePath || f.name;
+    const childMatch = path.match(/child_([a-f0-9]+)\/(events\.jsonl|registry_snapshot\.json)/);
+    if (childMatch) {
+      const childId = 'child_' + childMatch[1];
+      if (!STATE.children[childId]) STATE.children[childId] = { events: [], registry: null };
+      const txt = await readFile(f);
+      if (childMatch[2] === 'events.jsonl') {
+        STATE.children[childId].events = txt.trim().split('\n').filter(Boolean).map(l => JSON.parse(l));
+      } else {
+        STATE.children[childId].registry = JSON.parse(txt);
+      }
+    }
+    // reviewer result
+    const rrMatch = path.match(/subagent_results\/(child_[a-f0-9]+)\/result\.json/);
+    if (rrMatch) {
+      const txt = await readFile(f);
+      const parsed = JSON.parse(txt);
+      if (parsed.agent_name === 'migration_reviewer') STATE.reviewerResult = parsed;
+    }
+  }
+
+  render();
+}
+
+// ─── FETCH LOADING via ?run= path (served over http) ─────────────────────────
+// Loads a run directory by HTTP fetch so the viewer can show any run (e.g. the
+// live pydantic migration), not just the embedded demo. Child directories are
+// derived from the parent events' subagents.spawn_* results, so no directory
+// listing is required.
+async function loadFromPath(base) {
+  base = base.replace(/\/+$/, '');
+  const fetchText = async p => {
+    const r = await fetch(p);
+    if (!r.ok) throw new Error(p.split('/').pop() + ' → HTTP ' + r.status);
+    return r.text();
+  };
+  const fetchJSON = async p => JSON.parse(await fetchText(p));
+
+  STATE.events = []; STATE.children = {}; STATE.evidenceGraph = null;
+  STATE.manifest = null; STATE.reviewerResult = null;
+  STATE.selectedHunk = null; STATE.reachedStates = new Set();
+  pause(); STATE.cursor = null; STATE.fullGraph = null; STATE.hunkFocused = false;
+
+  // Parent events are required; everything else is best-effort.
+  const evText = await fetchText(base + '/events.jsonl');
+  STATE.events = evText.trim().split('\n').filter(Boolean).map(l => JSON.parse(l));
+  try { STATE.evidenceGraph = await fetchJSON(base + '/evidence_graph.json'); } catch (e) {}
+  if (!STATE.evidenceGraph) STATE.evidenceGraph = deriveEvidenceGraphFromEvents(STATE.events);
+  try { STATE.manifest = await fetchJSON(base + '/manifest.json'); } catch (e) {}
+
+  // Derive child run dirs from spawn results in the parent stream.
+  const childIds = new Set();
+  for (const e of STATE.events) {
+    if (e.event_type === 'tool.result' && (e.tool_name || '').startsWith('subagents.spawn')) {
+      const cid = e.result && e.result.output && e.result.output.child_run_id;
+      if (cid) childIds.add(cid);
+    }
+  }
+  for (const childId of childIds) {
+    STATE.children[childId] = { events: [], registry: null };
+    try {
+      const ct = await fetchText(base + '/' + childId + '/events.jsonl');
+      STATE.children[childId].events = ct.trim().split('\n').filter(Boolean).map(l => JSON.parse(l));
+    } catch (e) {}
+    try {
+      STATE.children[childId].registry = await fetchJSON(base + '/' + childId + '/registry_snapshot.json');
+    } catch (e) {}
+    try {
+      const rr = await fetchJSON(base + '/subagent_results/' + childId + '/result.json');
+      if (rr.agent_name === 'migration_reviewer') STATE.reviewerResult = rr;
+    } catch (e) {}
+  }
+  render();
+}
+
+// ─── DEMO DATA (embedded snapshot) ──────────────────────────────────────────
+// We embed a minimal version of the final_cli data inline so the demo works
+// with zero server. The real file path is passed in via loadDemo().
+function loadDemo() {
+  // We'll use the DEMO_DATA constant below
+  STATE.events = DEMO_EVENTS;
+  STATE.evidenceGraph = DEMO_GRAPH;
+  STATE.manifest = DEMO_MANIFEST;
+  STATE.children = DEMO_CHILDREN;
+  STATE.reviewerResult = DEMO_REVIEWER;
+  render();
+}
+
+// ─── PLAYBACK (sequential demo) ──────────────────────────────────────────────
+// The whole UI is a pure function of how many parent events have been "revealed"
+// (STATE.cursor). Stepping/playing advances the cursor; everything — the state
+// rail, the event ledger, the evidence chain — is re-derived from the visible
+// slice, so a run replays in the exact order the agent actually took.
+function visibleEvents() {
+  return STATE.cursor == null ? STATE.events : STATE.events.slice(0, STATE.cursor);
+}
+
+// Indices of state.transition events — the natural "phase" boundaries to step to.
+function transitionCursors() {
+  const cuts = [];
+  STATE.events.forEach((e, i) => {
+    if (e.event_type === 'state.transition') cuts.push(i + 1);
+  });
+  return cuts;
+}
+
+function setCursor(n) {
+  const max = STATE.events.length;
+  STATE.cursor = Math.max(1, Math.min(max, n));
+  render();
+}
+
+function stepEvent(dir) { pause(); setCursor((STATE.cursor ?? STATE.events.length) + dir); }
+
+function stepPhase(dir) {
+  pause();
+  const cur = STATE.cursor ?? STATE.events.length;
+  const cuts = transitionCursors();
+  if (dir > 0) {
+    const next = cuts.find(c => c > cur);
+    setCursor(next ?? STATE.events.length);
+  } else {
+    const prev = [...cuts].reverse().find(c => c < cur);
+    setCursor(prev ?? 1);
+  }
+}
+
+function play() {
+  if (STATE.playing) return;
+  // Restart from the beginning if we're already at the end.
+  if ((STATE.cursor ?? STATE.events.length) >= STATE.events.length) STATE.cursor = 1;
+  STATE.playing = true;
+  const tick = () => {
+    if (!STATE.playing) return;
+    const cur = STATE.cursor ?? 1;
+    if (cur >= STATE.events.length) { pause(); render(); return; }
+    setCursor(cur + 1);
+    STATE.timer = setTimeout(tick, STATE.speedMs);
+  };
+  render();
+  STATE.timer = setTimeout(tick, STATE.speedMs);
+}
+
+function pause() {
+  STATE.playing = false;
+  if (STATE.timer) { clearTimeout(STATE.timer); STATE.timer = null; }
+}
+
+function togglePlay() { STATE.playing ? (pause(), render()) : play(); }
+
+function renderPlaybar(ev = visibleEvents()) {
+  const total = STATE.events.length;
+  const cur = STATE.cursor ?? total;
+
+  const playBtn = document.getElementById('pb-play');
+  if (playBtn) playBtn.textContent = STATE.playing ? '❚❚' : '▶';
+
+  const scrub = document.getElementById('pb-scrub');
+  if (scrub) { scrub.max = total; scrub.value = cur; }
+
+  // Current phase = last transition target within the revealed slice.
+  const trans = ev.filter(e => e.event_type === 'state.transition');
+  const phase = trans.length ? trans[trans.length - 1].to_state : 'init';
+  const phaseEl = document.getElementById('pb-phase');
+  if (phaseEl) phaseEl.textContent = phase.replace(/_/g, ' ');
+
+  // Latest action label (the newest non-bookkeeping event).
+  let action = '';
+  for (let i = ev.length - 1; i >= 0; i--) {
+    const e = ev[i];
+    if (e.event_type === 'tool.call') { action = 'calling ' + e.tool_name; break; }
+    if (e.event_type === 'tool.result') { action = e.tool_name; break; }
+    if (e.event_type === 'run.started') { action = 'run started'; break; }
+  }
+  const actEl = document.getElementById('pb-action');
+  if (actEl) actEl.textContent = action;
+
+  const countEl = document.getElementById('pb-count');
+  if (countEl) countEl.textContent = `${cur} / ${total}`;
+}
+
+// ─── RENDER ──────────────────────────────────────────────────────────────────
+function render() {
+  document.getElementById('loader').style.display = 'none';
+  document.getElementById('app').classList.remove('hidden');
+  document.getElementById('playbar').classList.remove('hidden');
+
+  if (STATE.fullGraph === null) STATE.fullGraph = STATE.evidenceGraph;
+  if (STATE.cursor === null) STATE.cursor = STATE.events.length;
+
+  const ev = visibleEvents();
+  const atEnd = STATE.cursor >= STATE.events.length;
+  // The evidence assembles piece by piece as the run progresses: sources appear
+  // at research, claims+rules at extract, usages at map, hunks at apply,
+  // verification at verify. We reveal the authoritative final graph
+  // progressively — filtered to the node kinds each completed phase has produced
+  // — so the evidence panel stays perfectly in sync with the live stream.
+  STATE.evidenceGraph = atEnd ? STATE.fullGraph : progressiveGraph(ev);
+
+  renderHeader(ev);
+  renderRail(ev);
+  renderStream(ev);
+  renderBottom();
+  renderEvidence();
+  renderPlaybar(ev);
+}
+
+// Reveal the final graph progressively: only the node kinds whose producing tool
+// has appeared in the revealed slice are shown, so evidence accrues in phase order.
+function progressiveGraph(ev) {
+  const base = STATE.fullGraph;
+  if (!base || !Array.isArray(base.nodes)) return null;
+  const seen = new Set(
+    ev.filter(e => e.event_type === 'tool.result').map(e => e.tool_name)
+  );
+  const allow = new Set();
+  if (seen.has('research.extract_source_cards')) allow.add('source_card');
+  if (seen.has('research.extract_claims')) allow.add('claim');
+  if (seen.has('migration.extract_rules')) allow.add('rule');
+  if (seen.has('migration.build_impact_graph')) allow.add('usage_match');
+  if (seen.has('migration.generate_recipe')) allow.add('patch_hunk_plan');
+  if (seen.has('migration.apply_recipe') || seen.has('migration.apply_patch')) allow.add('patch_hunk');
+  if (seen.has('tests.build_verification_report')) allow.add('verification');
+  if (allow.size === 0) return null;
+  const nodes = base.nodes.filter(n => allow.has(n.kind));
+  const ids = new Set(nodes.map(n => n.id));
+  const edges = (base.edges || []).filter(e => ids.has(e.source_id) && ids.has(e.target_id));
+  return { nodes, edges };
+}
+
+function renderHeader(ev = visibleEvents()) {
+  const started = STATE.events.find(e => e.event_type === 'run.started');
+  const completed = ev.find(e => e.event_type === 'run.completed');
+  const toolCalls = ev.filter(e => e.event_type === 'tool.call').length;
+  const childrenSeen = new Set(
+    ev.filter(e => e.event_type === 'tool.result' && e.tool_name && e.tool_name.includes('spawn'))
+      .map(e => (e.result && e.result.output && e.result.output.envelope || {}).child_run_id)
+      .filter(Boolean)
+  );
+  const budget = started ? started.budget_steps : '?';
+  const remaining = budget === '?' ? '?' : (budget - toolCalls);
+
+  // Condense the goal to a calm one-liner: first sentence only, with absolute
+  // paths reduced to their basename (the full corpus path is noise in a header).
+  let goalText = started ? started.goal : '—';
+  if (started && started.goal) {
+    goalText = started.goal.split('. ')[0]
+      .replace(/\/[^\s]*\/([^\s/]+)/g, '$1');
+  }
+  document.getElementById('hdr-goal').textContent = goalText;
+  // Mode is stamped onto run.started by the runtime (from the model client), so
+  // the header states truthfully whether this was a live model or a replay.
+  // Fall back to REPLAY only for legacy runs recorded before the field existed.
+  const mode = (started && started.mode) ? started.mode : 'DETERMINISTIC REPLAY';
+  const modeEl = document.getElementById('hdr-mode');
+  modeEl.textContent = mode;
+  modeEl.classList.toggle('replay', !mode.startsWith('LIVE'));
+  modeEl.classList.toggle('live', mode.startsWith('LIVE'));
+  document.getElementById('hdr-tools').textContent = `${toolCalls} tool calls`;
+  document.getElementById('hdr-budget').textContent = `${remaining}/${budget} budget`;
+  document.getElementById('hdr-subagents').textContent = `${childrenSeen.size} subagents`;
+
+  // Proof status — only assert PROVEN once the reviewer has actually accepted
+  // within the revealed slice; before that the run is still in progress.
+  const reviewerDone = ev.some(e =>
+    e.event_type === 'tool.result' && e.tool_name &&
+    e.tool_name.includes('spawn_migration_reviewer'));
+  const reachedDone = ev.some(e => e.event_type === 'state.transition' && e.to_state === 'done');
+  const verdict = STATE.reviewerResult && STATE.reviewerResult.payload &&
+    STATE.reviewerResult.payload.migration_review_verdict;
+  const proofEl = document.getElementById('hdr-proof');
+  if (reviewerDone && reachedDone && verdict && verdict.recommendation === 'accept') {
+    proofEl.textContent = 'PROVEN';
+    proofEl.className = 'badge proven';
+  } else if (STATE.cursor >= STATE.events.length) {
+    proofEl.textContent = 'UNPROVEN';
+    proofEl.className = 'badge unproven';
+  } else {
+    proofEl.textContent = 'IN PROGRESS';
+    proofEl.className = 'badge unproven';
+  }
+}
+
+function renderRail(ev = visibleEvents()) {
+  const transitions = ev.filter(e => e.event_type === 'state.transition');
+  const reachedSet = new Set(['init']);
+  for (const t of transitions) {
+    reachedSet.add(t.from_state);
+    reachedSet.add(t.to_state);
+  }
+  const lastTransition = transitions[transitions.length - 1];
+  const currentState = lastTransition ? lastTransition.to_state : 'init';
+
+  // The canonical happy-path pipeline is always shown as a roadmap so the viewer
+  // can see where the run is and what's still ahead. Optional/terminal states
+  // (analyze_failure, blocked_*) appear only once actually reached.
+  const happyPath = [
+    'init','discover_repo','research_upstream','extract_rules','map_impact',
+    'plan_recipe','apply_patch','verify','review','dossier','done',
+  ];
+  const display = [...happyPath];
+  for (const s of STATE.stateOrder) {
+    if (!display.includes(s) && reachedSet.has(s)) {
+      display.splice(display.length - 1, 0, s);  // insert before 'done'
+    }
+  }
+
+  const container = document.getElementById('state-list');
+  container.innerHTML = '';
+
+  for (const s of display) {
+    const el = document.createElement('div');
+    el.className = 'state-item';
+    const isReached = reachedSet.has(s);
+    const isCurrent = s === currentState;
+    const isBlocked = s.startsWith('blocked_');
+
+    if (isBlocked && isReached) el.classList.add('blocked', 'reached');
+    else if (s === 'done' && isCurrent) el.classList.add('done', 'reached', 'active');
+    else if (s === 'done' && isReached) el.classList.add('done', 'reached');
+    else if (isCurrent) el.classList.add('active', 'reached');
+    else if (isReached) el.classList.add('reached');
+    else el.classList.add('future');
+
+    el.innerHTML = `<div class="state-dot"></div><span class="state-name">${s.replace(/_/g,' ')}</span>`;
+    container.appendChild(el);
+  }
+
+  // Child list — only show children whose spawn has been revealed in this slice.
+  const spawnedIds = new Set(
+    ev.filter(e => e.event_type === 'tool.result' && e.tool_name && e.tool_name.includes('spawn'))
+      .map(e => (e.result && e.result.output && e.result.output.envelope || {}).child_run_id)
+      .filter(Boolean)
+  );
+  const childList = document.getElementById('child-list');
+  childList.innerHTML = '';
+  for (const [cid, child] of Object.entries(STATE.children)) {
+    if (!spawnedIds.has(cid)) continue;
+    const started = child.events.find(e => e.event_type === 'run.started');
+    const completed = child.events.find(e => e.event_type === 'run.completed');
+    const el = document.createElement('div');
+    el.style.cssText = 'padding:4px 8px; border-radius:5px; background:var(--child-tint); border:1px solid #c7d2fe; margin-bottom:4px;';
+    el.innerHTML = `<div style="font-family:var(--mono);font-size:9.5px;color:#3730a3;font-weight:600">${cid}</div>
+      <div style="font-size:10px;color:var(--text-muted)">${started ? started.goal.substring(0,60)+'…' : ''}</div>
+      <div style="font-size:9px;color:var(--green);margin-top:2px">${completed ? completed.final_status : ''}</div>`;
+    childList.appendChild(el);
+  }
+}
+
+function renderStream(ev = visibleEvents()) {
+  const stream = document.getElementById('stream');
+  stream.innerHTML = '';
+
+  // Parent lane
+  const parentLabel = document.createElement('div');
+  parentLabel.className = 'lane-label';
+  parentLabel.innerHTML = '<span class="lane-badge parent">PARENT AGENT</span>';
+  stream.appendChild(parentLabel);
+
+  let childInsertPoints = {}; // tool_call event_id → child_id
+  // Find where children were spawned
+  for (const e of ev) {
+    if (e.event_type === 'tool.result' && e.tool_name && e.tool_name.includes('spawn')) {
+      const res = e.result && e.result.output;
+      if (res && res.envelope) {
+        childInsertPoints[e.tool_call_event_id] = res.envelope.child_run_id;
+      }
+    }
+  }
+
+  let lastCard = null;
+  for (let i = 0; i < ev.length; i++) {
+    const e = ev[i];
+    const card = buildEventCard(e, ev, i);
+    if (card) { stream.appendChild(card); lastCard = card; }
+
+    // Inject child block after spawn result
+    if (childInsertPoints[e.event_id]) {
+      const childId = childInsertPoints[e.event_id];
+      const child = STATE.children[childId];
+      if (child) {
+        const block = buildChildBlock(childId, child);
+        stream.appendChild(block);
+        lastCard = block;
+      }
+    }
+  }
+
+  // While stepping/playing, keep the newest event in view.
+  if (STATE.cursor < STATE.events.length && lastCard) {
+    lastCard.classList.add('event-newest');
+    lastCard.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+}
+
+function buildEventCard(e, allEvents, idx) {
+  const ignored = new Set(['model.call','model.response','context.compacted']);
+  if (ignored.has(e.event_type)) return null;
+
+  const card = document.createElement('div');
+  card.className = 'event-card';
+  card.dataset.eventId = e.event_id;
+
+  // Duration from next event of same type or next event
+  let durationStr = '';
+  if (idx + 1 < allEvents.length) {
+    const dt = new Date(allEvents[idx+1].timestamp) - new Date(e.timestamp);
+    if (dt > 0 && dt < 60000) durationStr = dt + 'ms';
+  }
+
+  let typeClass = 'run-event';
+  let typeLabel = e.event_type;
+  if (e.event_type === 'tool.call') { typeClass = 'tool-call'; typeLabel = 'CALL'; }
+  if (e.event_type === 'tool.result') { typeClass = 'tool-result'; typeLabel = 'RESULT'; }
+  if (e.event_type === 'state.transition') {
+    typeClass = 'state-trans'; typeLabel = 'STATE';
+    card.classList.add('state-transition');
+    if (e.gate_passed === false) card.classList.add('gate-fail');
+  }
+
+  let body = '';
+
+  if (e.event_type === 'tool.call') {
+    const fromRefs = findFromToolRefs(e.arguments || {});
+    body = `
+      <div class="event-header">
+        <span class="event-type ${typeClass}">${typeLabel}</span>
+        <span class="event-tool">${e.tool_name}</span>
+        <span class="event-duration">${durationStr}</span>
+      </div>`;
+    if (fromRefs.length) {
+      body += `<div class="event-meta" style="margin-top:4px;">`;
+      for (const r of fromRefs) {
+        body += `<span class="from-tool-ref">${r.from} → ${r.path}</span> `;
+      }
+      body += `</div>`;
+    }
+    // Highlight applied patch hunks
+    if (e.tool_name === 'migration.apply_patch') {
+      card.style.borderLeft = '3px solid var(--accent)';
+      card.style.cursor = 'pointer';
+      body += `<div class="event-meta" style="color:var(--accent);font-weight:600;">→ Applied hunk — click to illuminate evidence chain</div>`;
+    }
+  } else if (e.event_type === 'tool.result') {
+    let summary = '';
+    if (e.result && e.result.output) {
+      const out = e.result.output;
+      if (out.ranked) {
+        // Source ranking result — show accept/reject summary
+        const acc = (out.accepted || []).length;
+        const rej = (out.rejected || []).length;
+        summary = `${acc} accepted · ${rej} rejected`;
+        if (out.rejected && out.rejected.length) {
+          summary += '<div class="stale-rejected">✕ REJECTED (stale): ' +
+            out.rejected.map(r => r.title + ' — ' + r.rejection_reason).join('; ') + '</div>';
+        }
+      } else if (out.verdict) {
+        summary = `verdict: <strong>${out.verdict.recommendation}</strong> — ${out.verdict.rationale}`;
+      } else if (out.prepared) {
+        summary = `workspace prepared`;
+      } else if (typeof out === 'object') {
+        const keys = Object.keys(out).slice(0,3);
+        summary = keys.map(k => `${k}: ${JSON.stringify(out[k]).substring(0,50)}`).join(' · ');
+      }
+    }
+    body = `
+      <div class="event-header">
+        <span class="event-type ${typeClass}">${typeLabel}</span>
+        <span class="event-tool">${e.tool_name}</span>
+        <span class="event-duration">${durationStr}</span>
+      </div>
+      <div class="event-meta">${summary}</div>`;
+  } else if (e.event_type === 'state.transition') {
+    const gateStr = e.gate_passed ? '✓ gate passed' : '✗ gate failed';
+    const gateColor = e.gate_passed ? 'var(--green)' : 'var(--red)';
+    body = `
+      <div class="event-header">
+        <span class="event-type ${typeClass}">${typeLabel}</span>
+        <span class="event-tool">${e.from_state} → ${e.to_state}</span>
+        <span class="event-duration" style="color:${gateColor}">${gateStr}</span>
+      </div>`;
+  } else if (e.event_type === 'run.started') {
+    body = `
+      <div class="event-header">
+        <span class="event-type ${typeClass}">START</span>
+        <span class="event-tool" style="font-family:inherit;font-weight:normal;">${e.goal}</span>
+      </div>
+      <div class="event-meta">budget: ${e.budget_steps} steps · run ${e.run_id}</div>`;
+  } else if (e.event_type === 'run.completed') {
+    body = `
+      <div class="event-header">
+        <span class="event-type ${typeClass}">DONE</span>
+        <span class="event-tool" style="font-family:inherit;font-weight:normal;">${e.final_status}</span>
+        <span class="event-duration">${e.tool_call_count} calls</span>
+      </div>`;
+  } else {
+    return null;
+  }
+
+  card.innerHTML = body;
+
+  // Click handler for tool.call events involving hunks
+  if (e.event_type === 'tool.call' && e.tool_name === 'migration.apply_patch') {
+    card.addEventListener('click', () => illuminateHunkFromApplyPatch(e));
+  }
+
+  return card;
+}
+
+function findFromToolRefs(args, refs = [], prefix = '') {
+  if (args && typeof args === 'object') {
+    if (args.$from_tool) {
+      refs.push({ from: args.$from_tool, path: args.path || '' });
+    } else {
+      for (const [k, v] of Object.entries(args)) {
+        if (typeof v === 'object') findFromToolRefs(v, refs, k);
+      }
+    }
+  }
+  return refs;
+}
+
+function buildChildBlock(childId, child) {
+  const block = document.createElement('div');
+  block.className = 'child-block';
+
+  const started = child.events.find(e => e.event_type === 'run.started');
+  const completed = child.events.find(e => e.event_type === 'run.completed');
+  const reg = child.registry;
+
+  // Determine allowed/denied tools from registry
+  let allowedHtml = '', deniedHtml = '';
+  if (reg) {
+    // All tools in registry are allowed (it's the scoped registry)
+    const allTools = Object.keys(reg.tools || {});
+    allowedHtml = allTools.map(t => `<span class="tool-tag">${t}</span>`).join('');
+    // Infer denied tools from parent tool.result for this child
+    const spawnResult = STATE.events.find(e =>
+      e.event_type === 'tool.result' &&
+      e.result && e.result.output && e.result.output.envelope &&
+      e.result.output.envelope.child_run_id === childId
+    );
+    if (spawnResult) {
+      const denied = spawnResult.result.output.envelope.denied_tools || [];
+      deniedHtml = denied.map(t => `<span class="tool-tag denied">${t}</span>`).join('');
+    }
+  }
+
+  const toolCalls = child.events.filter(e => e.event_type === 'tool.call');
+
+  block.innerHTML = `
+    <div class="child-header">
+      <span class="lane-badge child">CHILD AGENT</span>
+      <span class="child-id">${childId}</span>
+      <span class="child-task">${started ? started.goal.substring(0,80) : ''}</span>
+    </div>
+    ${allowedHtml ? `<div class="micro" style="margin-bottom:3px;">Scoped tools (cannot access patch/repo-write):</div><div class="allowed-tools">${allowedHtml}</div>` : ''}
+    ${deniedHtml ? `<div class="micro" style="margin-top:4px;margin-bottom:3px;">DENIED (isolation proof):</div><div class="denied-tools">${deniedHtml}</div>` : ''}
+    <div style="margin-top:8px;">
+      ${toolCalls.map(tc => `<div style="display:flex;align-items:center;gap:6px;padding:3px 0;">
+        <span class="event-type tool-call" style="font-size:9px;">CALL</span>
+        <span class="mono" style="font-size:10.5px;">${tc.tool_name}</span>
+      </div>`).join('')}
+    </div>
+    <div style="margin-top:6px;font-size:10px;color:var(--green);">
+      ${completed ? '✓ ' + completed.final_status + ' · ' + completed.tool_call_count + ' calls' : ''}
+    </div>
+  `;
+  return block;
+}
+
+// ─── BOTTOM PANEL ────────────────────────────────────────────────────────────
+function renderBottom() {
+  const selector = document.getElementById('hunk-selector');
+  const diff = document.getElementById('diff-content');
+  const vb = document.getElementById('verdict-bar');
+  const graph = STATE.evidenceGraph;
+  const hunks = (graph && Array.isArray(graph.nodes))
+    ? graph.nodes.filter(n => n.kind === 'patch_hunk') : [];
+
+  // No applied hunks yet (the agent hasn't reached apply_patch in this slice).
+  if (!hunks.length) {
+    selector.innerHTML = '';
+    diff.innerHTML = '<div class="placeholder" style="padding:8px 0;">No patch hunks yet — they appear once the recipe is applied (apply_patch phase).</div>';
+    vb.innerHTML = ''; vb.className = 'verdict-bar unproven';
+    STATE.selectedHunk = null; STATE.hunkFocused = false;
+    return;
+  }
+
+  selector.innerHTML = '';
+  for (const h of hunks) {
+    const btn = document.createElement('button');
+    btn.className = 'hunk-btn';
+    btn.textContent = h.data.file_path;
+    btn.dataset.hunkId = h.id;
+    btn.addEventListener('click', () => selectHunk(h.id));
+    selector.appendChild(btn);
+  }
+  // Keep the current selection if still valid; otherwise default to the first.
+  if (!STATE.selectedHunk || !hunks.find(h => h.id === STATE.selectedHunk)) {
+    STATE.selectedHunk = hunks[0].id;
+  }
+  document.querySelectorAll('.hunk-btn').forEach(b =>
+    b.classList.toggle('active', b.dataset.hunkId === STATE.selectedHunk));
+  renderDiff(STATE.selectedHunk);
+  renderVerdict();
+}
+
+// Selecting a hunk focuses its provenance: update the diff + verdict and
+// re-illuminate just that hunk's lineage in the accumulating evidence spine.
+function selectHunk(hunkId) {
+  STATE.selectedHunk = hunkId;
+  STATE.hunkFocused = true;  // explicit click → focus this hunk's lineage
+  document.querySelectorAll('.hunk-btn').forEach(b =>
+    b.classList.toggle('active', b.dataset.hunkId === hunkId));
+  renderDiff(hunkId);
+  renderVerdict();
+  renderEvidence();
+}
+
+function renderDiff(hunkId) {
+  const el = document.getElementById('diff-content');
+  const hunk = STATE.evidenceGraph && STATE.evidenceGraph.nodes.find(n => n.id === hunkId);
+  if (!hunk) { el.innerHTML = ''; return; }
+  const diff = hunk.data.unified_diff || '';
+  el.innerHTML = '<div class="diff-block">' +
+    diff.split('\n').map(line => {
+      if (line.startsWith('+') && !line.startsWith('+++')) return `<div class="add">${esc(line)}</div>`;
+      if (line.startsWith('-') && !line.startsWith('---')) return `<div class="del">${esc(line)}</div>`;
+      if (line.startsWith('@')) return `<div class="mono" style="color:var(--text-micro)">${esc(line)}</div>`;
+      return `<div class="ctx">${esc(line)}</div>`;
+    }).join('') +
+    '</div>';
+}
+
+function renderVerdict() {
+  const bar = document.getElementById('verdict-bar');
+  // The reviewer verdict is only meaningful once the reviewer has actually run
+  // within the revealed slice — otherwise the verdict is genuinely pending.
+  const ev = visibleEvents();
+  const reviewerReached = ev.some(e =>
+    e.event_type === 'tool.result' && e.tool_name &&
+    e.tool_name.includes('spawn_migration_reviewer'));
+  const verdict = STATE.reviewerResult && STATE.reviewerResult.payload &&
+    STATE.reviewerResult.payload.migration_review_verdict;
+  if (reviewerReached && verdict && verdict.recommendation === 'accept') {
+    bar.className = 'verdict-bar';
+    bar.innerHTML = `<span class="v-label">REVIEWER: ACCEPT</span>
+      <span class="v-text">${esc(verdict.rationale)}</span>
+      <span class="mono micro">risk: ${esc(verdict.risk_category || '')}</span>`;
+  } else {
+    bar.className = 'verdict-bar unproven';
+    bar.innerHTML = `<span class="v-label">VERDICT PENDING</span>`;
+  }
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ─── EVIDENCE CHAIN (accumulating spine) ─────────────────────────────────────
+// Render the evidence that exists *so far* as an ordered spine:
+//   source → claim → rule → usage → hunk → verification → reviewer.
+// It grows phase by phase during a replay. When a hunk is selected, that hunk's
+// lineage stays lit and everything else dims, so you can focus one path.
+function renderEvidence() {
+  const content = document.getElementById('ev-content');
+  const graph = STATE.evidenceGraph;
+  if (!graph || !Array.isArray(graph.nodes) || graph.nodes.length === 0) {
+    content.innerHTML = '<div class="placeholder">The evidence chain assembles as the run progresses — sources at <b>research</b>, claims &amp; rules at <b>extract</b>, usages at <b>map</b>, patch hunks at <b>apply</b>, then <b>verification</b>. Press ▶ to replay, or jump to the end and click a hunk to focus its provenance.</div>';
+    return;
+  }
+
+  const ev = visibleEvents();
+  const nodeMap = Object.fromEntries(graph.nodes.map(n => [n.id, n]));
+  const byKind = k => graph.nodes.filter(n => n.kind === k);
+
+  // Only when the user has actively clicked a hunk do we focus its lineage and
+  // dim the rest; by default the full accumulated chain stays bright.
+  const sel = (STATE.hunkFocused && STATE.selectedHunk) ? nodeMap[STATE.selectedHunk] : null;
+  let lit = null;
+  if (sel) {
+    lit = new Set([sel.id,
+      ...(sel.data.source_card_ids || []), ...(sel.data.source_claim_ids || []),
+      ...(sel.data.migration_rule_ids || []), ...(sel.data.usage_match_ids || [])]);
+    byKind('verification').forEach(v => {
+      if ((v.data.affected_hunk_ids || []).includes(sel.id)) lit.add(v.id);
+    });
+  }
+
+  content.innerHTML = '';
+
+  // Rejected-source callout — surfaces the moment research ranking has run.
+  const rankEv = [...ev].reverse().find(e =>
+    e.event_type === 'tool.result' && e.tool_name === 'research.rank_sources');
+  const rejected = (rankEv && rankEv.result && rankEv.result.output && rankEv.result.output.rejected) || [];
+  for (const r of rejected) {
+    const reason = r.rejection_reason || r.reason || 'below authority threshold';
+    const rejEl = document.createElement('div');
+    rejEl.style.cssText = 'display:flex;align-items:baseline;gap:8px;border-left:2px solid var(--red);background:var(--surface);border-radius:0 6px 6px 0;padding:6px 10px;margin-bottom:14px;';
+    rejEl.innerHTML = `<span style="font-size:8.5px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:var(--red);flex-shrink:0;">Rejected</span>
+      <span style="font-family:var(--mono);font-size:10px;color:var(--text-muted);">${esc(r.title || 'source')} · ${esc(reason)}</span>`;
+    content.appendChild(rejEl);
+  }
+
+  // Ordered evidence groups; each shows up to a few items, then "+N more".
+  const groups = [
+    ['source_card', 'source', n => [n.label, (n.data.source_type || 'source') + (n.data.authority_score != null ? ' · auth ' + n.data.authority_score : '')]],
+    ['claim',       'claim',  n => [n.label, n.data.confidence != null ? 'conf ' + n.data.confidence : '']],
+    ['rule',        'rule',   n => [n.label, n.data.kind || 'rule']],
+    ['usage_match', 'usage',  n => [n.label, n.data.match_kind || 'call']],
+    ['patch_hunk',  'hunk',   n => ['patch hunk · ' + n.data.file_path, n.data.status || 'applied']],
+    ['verification','verification', n => [n.data.command || 'tests', n.data.passed ? 'passed · exit 0' : 'FAILED']],
+  ];
+  const pieces = [];
+  for (const [kind, cssKind, fmt] of groups) {
+    const nodes = byKind(kind);
+    if (!nodes.length) continue;
+    const cap = 4;
+    nodes.slice(0, cap).forEach(n => {
+      const [label, meta] = fmt(n);
+      pieces.push({ id: n.id, cssKind, label, meta, clickable: kind === 'patch_hunk' });
+    });
+    if (nodes.length > cap) pieces.push({ id: null, cssKind, label: `… +${nodes.length - cap} more`, meta: '' });
+  }
+  // Reviewer verdict — only once the reviewer has actually run in this slice.
+  const reviewerReached = ev.some(e =>
+    e.event_type === 'tool.result' && e.tool_name &&
+    e.tool_name.includes('spawn_migration_reviewer'));
+  const verdict = STATE.reviewerResult && STATE.reviewerResult.payload &&
+    STATE.reviewerResult.payload.migration_review_verdict;
+  if (reviewerReached && verdict) {
+    pieces.push({ id: '__reviewer__', cssKind: 'reviewer',
+      label: `reviewer · ${(verdict.recommendation || '').toUpperCase()}`,
+      meta: verdict.risk_category ? 'risk ' + verdict.risk_category : '' });
+  }
+
+  const chainEl = document.createElement('div');
+  chainEl.className = 'ev-chain';
+  pieces.forEach((p, i) => {
+    const isLit = !lit ? true : (p.id != null && lit.has(p.id));
+    const nodeEl = document.createElement('div');
+    nodeEl.className = `ev-node ${p.cssKind} ${isLit ? 'lit' : 'dim'}`;
+    if (p.clickable && p.id) {
+      nodeEl.style.cursor = 'pointer';
+      nodeEl.addEventListener('click', () => selectHunk(p.id));
+    }
+    nodeEl.innerHTML = `
+      <div class="ev-node-kind">${p.cssKind.replace('-', ' ')}</div>
+      <div class="ev-node-label">${esc(p.label)}</div>
+      ${p.meta ? `<div class="ev-node-meta">${esc(p.meta)}</div>` : ''}`;
+    chainEl.appendChild(nodeEl);
+    if (i < pieces.length - 1) {
+      const arrow = document.createElement('div');
+      arrow.className = 'ev-arrow' + (lit ? '' : ' lit');
+      chainEl.appendChild(arrow);
+    }
+  });
+  content.appendChild(chainEl);
+}
+
+function illuminateHunkFromApplyPatch(event) {
+  // Find the hunk applied by this event
+  if (!STATE.evidenceGraph) return;
+  const hunks = STATE.evidenceGraph.nodes.filter(n => n.kind === 'patch_hunk');
+  if (hunks.length === 0) return;
+
+  // Try to match by arguments
+  const args = event.arguments || {};
+  const filePath = args.file_path || (args.edit && args.edit.file_path);
+  const matched = hunks.find(h => h.data.file_path === filePath) || hunks[0];
+
+  selectHunk(matched.id);
+  // Scroll bottom into view
+  document.getElementById('bottom').scrollIntoView({ behavior: 'smooth' });
+}
+
+// ─── EMBEDDED DEMO DATA ───────────────────────────────────────────────────────
+// A trimmed representation of the final_cli run for the zero-backend demo.
+// Key events are preserved; lengthy tool results are condensed.
+
+const DEMO_MANIFEST = {"version":"1.0.0","artifacts":{}};
+
+const DEMO_EVENTS = [
+{"event_id":"63a5591e","event_type":"run.started","timestamp":"2026-06-04T15:19:45.818730Z","run_id":"93f80abb1f15","parent_run_id":null,"goal":"Migrate paymentsdk:1.4.0->2.0.0 in /tests/fixtures/shop_app","budget_steps":50},
+{"event_id":"6f755e02","event_type":"tool.call","timestamp":"2026-06-04T15:19:45.819119Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"repo.prepare_workspace","arguments":{"source_repo":"/tests/fixtures/shop_app","workspace_root":"/artifacts/runs/final_cli/workspace/repo"},"decision_event_id":"9a2bd5ed"},
+{"event_id":"e4b29c04","event_type":"tool.result","timestamp":"2026-06-04T15:19:45.822391Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"repo.prepare_workspace","result":{"output":{"prepared":true,"workspace_root":"/artifacts/runs/final_cli/workspace/repo","original_tree_hash":"0c76023c"}},"tool_call_event_id":"6f755e02"},
+{"event_id":"cef96d24","event_type":"state.transition","timestamp":"2026-06-04T15:19:45.822436Z","run_id":"93f80abb1f15","parent_run_id":null,"from_state":"init","to_state":"discover_repo","gate_passed":true,"gate_details":null},
+{"event_id":"b0288fb0","event_type":"tool.call","timestamp":"2026-06-04T15:19:45.822538Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"dependency.read_manifest","arguments":{"repo_root":{"$from_tool":"repo.prepare_workspace","path":"output.workspace_root"},"manifest_name":"requirements.txt"},"decision_event_id":"d84c735b"},
+{"event_id":"ab76039d","event_type":"tool.result","timestamp":"2026-06-04T15:19:45.822715Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"dependency.read_manifest","result":{"output":{"found":true,"dependencies":[{"name":"paymentsdk","version_spec":"1.4.0,<2.0.0"}]}},"tool_call_event_id":"b0288fb0"},
+{"event_id":"112ee5eb","event_type":"tool.call","timestamp":"2026-06-04T15:19:45.822806Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"dependency.locate_dependency","arguments":{"repo_root":{"$from_tool":"repo.prepare_workspace","path":"output.workspace_root"},"dep_name":"paymentsdk"},"decision_event_id":"d84c735b"},
+{"event_id":"76cb5619","event_type":"tool.result","timestamp":"2026-06-04T15:19:45.823255Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"dependency.locate_dependency","result":{"output":{"found":true,"locations":[{"file":"app/payments.py","line":3}]}},"tool_call_event_id":"112ee5eb"},
+{"event_id":"67a7bdc5","event_type":"state.transition","timestamp":"2026-06-04T15:19:45.823272Z","run_id":"93f80abb1f15","parent_run_id":null,"from_state":"discover_repo","to_state":"research_upstream","gate_passed":true,"gate_details":null},
+{"event_id":"f0db2587","event_type":"tool.call","timestamp":"2026-06-04T15:19:45.823367Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"subagents.spawn_source_researcher","arguments":{"task":"Research paymentsdk v2 and reject contradictory weak sources","budget_steps":20},"decision_event_id":"6034a57b"},
+{"event_id":"a5d8c9d8","event_type":"tool.result","timestamp":"2026-06-04T15:19:45.825738Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"subagents.spawn_source_researcher","result":{"output":{"envelope":{"child_run_id":"child_529ffab5e0f7","denied_tools":["repo.read_files","repo.search_text","migration.apply_patch"],"final_status":"completed","tool_call_count":2}}},"tool_call_event_id":"f0db2587"},
+{"event_id":"f56e964b","event_type":"tool.call","timestamp":"2026-06-04T15:19:45.826004Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"research.extract_source_cards","arguments":{"corpus_dir":"/fixtures/upstream/paymentsdk_v2"},"decision_event_id":"41bd0be1"},
+{"event_id":"5a5a1a48","event_type":"tool.result","timestamp":"2026-06-04T15:19:45.826364Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"research.extract_source_cards","result":{"output":{"source_cards":[{"title":"Migration Guide","authority_score":0.95},{"title":"Advisory","authority_score":0.92},{"title":"Release Notes","authority_score":0.9},{"title":"Changelog","authority_score":0.85},{"title":"Stale Blog","authority_score":0.5}],"total_extracted":5}},"tool_call_event_id":"f56e964b"},
+{"event_id":"0d69b400","event_type":"tool.call","timestamp":"2026-06-04T15:19:45.826580Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"research.rank_sources","arguments":{"source_cards":{"$from_tool":"research.extract_source_cards","path":"output.source_cards"},"authority_threshold":0.75},"decision_event_id":"062ff0fb"},
+{"event_id":"037c55bf","event_type":"tool.result","timestamp":"2026-06-04T15:19:45.826656Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"research.rank_sources","result":{"output":{"accepted":[{"title":"Migration Guide"},{"title":"Advisory"},{"title":"Release Notes"},{"title":"Changelog"}],"rejected":[{"title":"Stale Blog","rejection_reason":"Authority 0.50 < threshold 0.75"}],"ranked":[]}},"tool_call_event_id":"0d69b400"},
+{"event_id":"23004ed2","event_type":"state.transition","timestamp":"2026-06-04T15:19:45.826703Z","run_id":"93f80abb1f15","parent_run_id":null,"from_state":"research_upstream","to_state":"extract_rules","gate_passed":true,"gate_details":null},
+{"event_id":"state_map","event_type":"state.transition","timestamp":"2026-06-04T15:19:45.900000Z","run_id":"93f80abb1f15","parent_run_id":null,"from_state":"extract_rules","to_state":"map_impact","gate_passed":true,"gate_details":null},
+{"event_id":"state_plan","event_type":"state.transition","timestamp":"2026-06-04T15:19:45.950000Z","run_id":"93f80abb1f15","parent_run_id":null,"from_state":"map_impact","to_state":"plan_recipe","gate_passed":true,"gate_details":null},
+{"event_id":"state_apply","event_type":"state.transition","timestamp":"2026-06-04T15:19:46.000000Z","run_id":"93f80abb1f15","parent_run_id":null,"from_state":"plan_recipe","to_state":"apply_patch","gate_passed":true,"gate_details":null},
+{"event_id":"apply1","event_type":"tool.call","timestamp":"2026-06-04T15:19:46.050000Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"migration.apply_patch","arguments":{"file_path":"app/payments.py"},"decision_event_id":"decide_apply1"},
+{"event_id":"apply1_r","event_type":"tool.result","timestamp":"2026-06-04T15:19:46.060000Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"migration.apply_patch","result":{"output":{"applied":true,"hunk_id":"applied_d98bd24b8434"}},"tool_call_event_id":"apply1"},
+{"event_id":"apply2","event_type":"tool.call","timestamp":"2026-06-04T15:19:46.070000Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"migration.apply_patch","arguments":{"file_path":"tests/test_payments.py"},"decision_event_id":"decide_apply2"},
+{"event_id":"apply2_r","event_type":"tool.result","timestamp":"2026-06-04T15:19:46.080000Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"migration.apply_patch","result":{"output":{"applied":true,"hunk_id":"applied_19dfb8785431"}},"tool_call_event_id":"apply2"},
+{"event_id":"state_verify","event_type":"state.transition","timestamp":"2026-06-04T15:19:46.090000Z","run_id":"93f80abb1f15","parent_run_id":null,"from_state":"apply_patch","to_state":"verify","gate_passed":true,"gate_details":null},
+{"event_id":"verify1","event_type":"tool.call","timestamp":"2026-06-04T15:19:46.100000Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"tests.run_tests","arguments":{"command":"python -m pytest"},"decision_event_id":"decide_verify"},
+{"event_id":"verify1_r","event_type":"tool.result","timestamp":"2026-06-04T15:19:46.110000Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"tests.run_tests","result":{"output":{"exit_code":0,"passed":true,"stdout":"4 passed, 1 warning in 0.01s"}},"tool_call_event_id":"verify1"},
+{"event_id":"state_review","event_type":"state.transition","timestamp":"2026-06-04T15:19:46.115000Z","run_id":"93f80abb1f15","parent_run_id":null,"from_state":"verify","to_state":"review","gate_passed":true,"gate_details":null},
+{"event_id":"spawn_rev","event_type":"tool.call","timestamp":"2026-06-04T15:19:46.120000Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"subagents.spawn_migration_reviewer","arguments":{"task":"Independently inspect the evidence-locked paymentsdk migration"},"decision_event_id":"decide_rev"},
+{"event_id":"spawn_rev_r","event_type":"tool.result","timestamp":"2026-06-04T15:19:46.130000Z","run_id":"93f80abb1f15","parent_run_id":null,"tool_name":"subagents.spawn_migration_reviewer","result":{"output":{"envelope":{"child_run_id":"child_f19038d12a8a","denied_tools":["migration.apply_patch","repo.write_file"],"final_status":"completed"},"result":{"kind":"migration_review","migration_review_verdict":{"recommendation":"accept","rationale":"Every applied hunk has a complete evidence path and passing verification","risk_category":"low"}}}},"tool_call_event_id":"spawn_rev"},
+{"event_id":"state_dossier","event_type":"state.transition","timestamp":"2026-06-04T15:19:46.140000Z","run_id":"93f80abb1f15","parent_run_id":null,"from_state":"review","to_state":"dossier","gate_passed":true,"gate_details":null},
+{"event_id":"state_done","event_type":"state.transition","timestamp":"2026-06-04T15:19:46.200000Z","run_id":"93f80abb1f15","parent_run_id":null,"from_state":"dossier","to_state":"done","gate_passed":true,"gate_details":null},
+{"event_id":"run_done","event_type":"run.completed","timestamp":"2026-06-04T15:19:46.210000Z","run_id":"93f80abb1f15","parent_run_id":null,"final_status":"completed","tool_call_count":25,"subagent_count":2}
+];
+
+const DEMO_GRAPH = {
+  "nodes": [
+    {"id":"src_ef28f8c6c949","kind":"source_card","label":"Migration Guide","data":{"id":"src_ef28f8c6c949","url":"fixture://migration_guide.md","title":"Migration Guide","source_type":"official_docs","authority_score":0.95,"recency_score":0.8,"claims":["`charge()` → `PaymentClient(api_key).charges.create()`","`token` parameter → `payment_method_id` parameter"]}},
+    {"id":"src_257491c6ae51","kind":"source_card","label":"Changelog","data":{"id":"src_257491c6ae51","url":"fixture://changelog.md","title":"Changelog","source_type":"changelog","authority_score":0.85,"recency_score":0.8,"claims":["`PaymentClient` class with `charges.create()` and `refunds.create()` methods"]}},
+    {"id":"claim_923d9aecebba","kind":"claim","label":"`PaymentClient` class with `charges.create()` and `refunds.create()` methods","data":{"id":"claim_923d9aecebba","text":"`PaymentClient` class with charges.create() and refunds.create() methods","source_card_id":"src_257491c6ae51","confidence":0.85,"accepted":true}},
+    {"id":"claim_e55bba5dbcab","kind":"claim","label":"`token` parameter (use `payment_method_id`)","data":{"id":"claim_e55bba5dbcab","text":"`token` parameter (use `payment_method_id`)","source_card_id":"src_257491c6ae51","confidence":0.85,"accepted":true}},
+    {"id":"claim_718cdd17c455","kind":"claim","label":"`idempotency_key` as direct parameter (moved to options object)","data":{"id":"claim_718cdd17c455","text":"`idempotency_key` as direct parameter (moved to options object)","source_card_id":"src_257491c6ae51","confidence":0.85,"accepted":true}},
+    {"id":"rule_f8b6fb0b746b","kind":"rule","label":"paymentsdk.charge -> PaymentClient.charges.create","data":{"id":"rule_f8b6fb0b746b","kind":"renamed_api","old_symbol":"paymentsdk.charge","new_symbol":"PaymentClient.charges.create","confidence":0.9,"source_claim_ids":["claim_923d9aecebba"]}},
+    {"id":"rule_72d752a716cc","kind":"rule","label":"paymentsdk.refund -> PaymentClient.refunds.create","data":{"id":"rule_72d752a716cc","kind":"renamed_api","old_symbol":"paymentsdk.refund","new_symbol":"PaymentClient.refunds.create","confidence":0.9,"source_claim_ids":["claim_923d9aecebba"]}},
+    {"id":"rule_3b5693ee4a44","kind":"rule","label":"token -> payment_method_id","data":{"id":"rule_3b5693ee4a44","kind":"signature_change","old_symbol":"token","new_symbol":"payment_method_id","confidence":0.9,"source_claim_ids":["claim_e55bba5dbcab"]}},
+    {"id":"rule_79fe9ba83bb7","kind":"rule","label":"idempotency_key -> options.idempotency_key","data":{"id":"rule_79fe9ba83bb7","kind":"signature_change","old_symbol":"idempotency_key","new_symbol":"options.idempotency_key","confidence":0.8,"source_claim_ids":["claim_718cdd17c455"]}},
+    {"id":"usage_bff33701edb5","kind":"usage_match","label":"app/payments.py:3","data":{"id":"usage_bff33701edb5","rule_id":"rule_f8b6fb0b746b","file_path":"app/payments.py","line_start":3,"symbol":"paymentsdk.charge","match_kind":"call","confidence":0.9}},
+    {"id":"usage_12b111d5885a","kind":"usage_match","label":"app/payments.py:8","data":{"id":"usage_12b111d5885a","rule_id":"rule_f8b6fb0b746b","file_path":"app/payments.py","line_start":8,"symbol":"paymentsdk.charge","match_kind":"call","confidence":0.9}},
+    {"id":"applied_d98bd24b8434","kind":"patch_hunk","label":"app/payments.py","data":{"id":"applied_d98bd24b8434","plan_id":"hunk_3c37d9458ebf","file_path":"app/payments.py","status":"applied","source_card_ids":["src_257491c6ae51"],"source_claim_ids":["claim_718cdd17c455","claim_923d9aecebba","claim_e55bba5dbcab"],"migration_rule_ids":["rule_3b5693ee4a44","rule_72d752a716cc","rule_79fe9ba83bb7","rule_f8b6fb0b746b"],"usage_match_ids":["usage_bff33701edb5","usage_12b111d5885a"],"unified_diff":"--- a/app/payments.py\n+++ b/app/payments.py\n@@ -1,13 +1,15 @@\n \"\"\"Shop app: simple payment processing using paymentsdk v1.\"\"\"\n \n-from paymentsdk import charge, refund\n+from paymentsdk import PaymentClient\n+\n+client = PaymentClient(api_key=\"demo_api_key\")\n \n \n def process_payment(amount: float, token: str, idempotency_key: str = None) -> dict:\n     \"\"\"Process a payment using the old paymentsdk API.\"\"\"\n-    return charge(amount=amount, token=token, idempotency_key=idempotency_key)\n+    return client.charges.create(amount=amount, payment_method_id=token, idempotency_key=idempotency_key)\n \n \n def process_refund(charge_id: str, amount: float = None) -> dict:\n     \"\"\"Process a refund using the old paymentsdk API.\"\"\"\n-    return refund(charge_id=charge_id, amount=amount)\n+    return client.refunds.create(charge_id=charge_id, amount=amount)\n"}},
+    {"id":"applied_19dfb8785431","kind":"patch_hunk","label":"tests/test_payments.py","data":{"id":"applied_19dfb8785431","plan_id":"hunk_e9411d7acc9c","file_path":"tests/test_payments.py","status":"applied","source_card_ids":["src_257491c6ae51"],"source_claim_ids":["claim_718cdd17c455","claim_923d9aecebba","claim_e55bba5dbcab"],"migration_rule_ids":["rule_3b5693ee4a44","rule_72d752a716cc","rule_79fe9ba83bb7","rule_f8b6fb0b746b"],"usage_match_ids":["usage_bff33701edb5","usage_12b111d5885a"],"unified_diff":"--- a/tests/test_payments.py\n+++ b/tests/test_payments.py\n@@ -6,23 +6,23 @@\n \n \n def test_process_payment() -> None:\n-    with patch(\"app.payments.charge\") as mock_charge:\n+    with patch(\"app.payments.client.charges.create\") as mock_charge:\n         mock_charge.return_value = {\"id\": \"ch_123\", \"status\": \"succeeded\"}\n         result = process_payment(amount=10.0, token=\"tok_visa\")\n-        mock_charge.assert_called_once_with(amount=10.0, token=\"tok_visa\", idempotency_key=None)\n+        mock_charge.assert_called_once_with(amount=10.0, payment_method_id=\"tok_visa\", idempotency_key=None)\n         assert result[\"status\"] == \"succeeded\"\n"}},
+    {"id":"verify_e1748f34093a","kind":"verification","label":"python -m pytest","data":{"id":"verify_e1748f34093a","command":"python -m pytest","exit_code":0,"passed":true,"stdout":"4 passed, 1 warning in 0.01s","affected_hunk_ids":["applied_d98bd24b8434","applied_19dfb8785431"]}}
+  ],
+  "edges": [
+    {"id":"e1","source_id":"src_257491c6ae51","target_id":"claim_923d9aecebba","edge_type":"supports"},
+    {"id":"e2","source_id":"src_257491c6ae51","target_id":"claim_e55bba5dbcab","edge_type":"supports"},
+    {"id":"e3","source_id":"src_257491c6ae51","target_id":"claim_718cdd17c455","edge_type":"supports"},
+    {"id":"e4","source_id":"claim_923d9aecebba","target_id":"rule_f8b6fb0b746b","edge_type":"supports"},
+    {"id":"e5","source_id":"claim_923d9aecebba","target_id":"rule_72d752a716cc","edge_type":"supports"},
+    {"id":"e6","source_id":"claim_e55bba5dbcab","target_id":"rule_3b5693ee4a44","edge_type":"supports"},
+    {"id":"e7","source_id":"claim_718cdd17c455","target_id":"rule_79fe9ba83bb7","edge_type":"supports"},
+    {"id":"e8","source_id":"rule_f8b6fb0b746b","target_id":"usage_bff33701edb5","edge_type":"matches"},
+    {"id":"e9","source_id":"rule_f8b6fb0b746b","target_id":"usage_12b111d5885a","edge_type":"matches"},
+    {"id":"e10","source_id":"usage_bff33701edb5","target_id":"applied_d98bd24b8434","edge_type":"plans"},
+    {"id":"e11","source_id":"applied_d98bd24b8434","target_id":"verify_e1748f34093a","edge_type":"verifies"},
+    {"id":"e12","source_id":"applied_19dfb8785431","target_id":"verify_e1748f34093a","edge_type":"verifies"}
+  ]
+};
+
+const DEMO_CHILDREN = {
+  "child_529ffab5e0f7": {
+    events: [
+      {"event_id":"774dc371","event_type":"run.started","timestamp":"2026-06-04T15:19:45.823962Z","run_id":"child_529ffab5e0f7","parent_run_id":null,"goal":"Research paymentsdk v2 and reject contradictory weak sources","budget_steps":20},
+      {"event_id":"4e6d98dd","event_type":"tool.call","timestamp":"2026-06-04T15:19:45.823981Z","run_id":"child_529ffab5e0f7","parent_run_id":null,"tool_name":"research.extract_source_cards","arguments":{"corpus_dir":"/fixtures/upstream/paymentsdk_v2"}},
+      {"event_id":"bb191078","event_type":"tool.result","timestamp":"2026-06-04T15:19:45.824376Z","run_id":"child_529ffab5e0f7","parent_run_id":null,"tool_name":"research.extract_source_cards","result":{"output":{"total_extracted":5}},"tool_call_event_id":"4e6d98dd"},
+      {"event_id":"29ab147f","event_type":"tool.call","timestamp":"2026-06-04T15:19:45.824425Z","run_id":"child_529ffab5e0f7","parent_run_id":null,"tool_name":"research.rank_sources","arguments":{"source_cards":{"$from_tool":"research.extract_source_cards","path":"output.source_cards"},"authority_threshold":0.75}},
+      {"event_id":"c1e4484b","event_type":"tool.result","timestamp":"2026-06-04T15:19:45.824507Z","run_id":"child_529ffab5e0f7","parent_run_id":null,"tool_name":"research.rank_sources","result":{"output":{"accepted":[{"title":"Migration Guide"},{"title":"Advisory"},{"title":"Release Notes"},{"title":"Changelog"}],"rejected":[{"title":"Stale Blog","rejection_reason":"Authority 0.50 < threshold 0.75"}]}},"tool_call_event_id":"29ab147f"},
+      {"event_id":"0a22c30a","event_type":"run.completed","timestamp":"2026-06-04T15:19:45.824594Z","run_id":"child_529ffab5e0f7","parent_run_id":null,"final_status":"completed","tool_call_count":2,"subagent_count":0}
+    ],
+    registry: {
+      "tool_count":8,"namespace_count":1,
+      "namespaces":{"research":["research.search_web","research.fetch_url","research.fetch_release_notes","research.fetch_changelog","research.fetch_migration_guide","research.rank_sources","research.extract_source_cards","research.dedupe_sources"]},
+      "tools":{"research.search_web":{"name":"research.search_web","namespace":"research"},"research.rank_sources":{"name":"research.rank_sources","namespace":"research"},"research.extract_source_cards":{"name":"research.extract_source_cards","namespace":"research"},"research.dedupe_sources":{"name":"research.dedupe_sources","namespace":"research"},"research.fetch_url":{"name":"research.fetch_url","namespace":"research"},"research.fetch_release_notes":{"name":"research.fetch_release_notes","namespace":"research"},"research.fetch_changelog":{"name":"research.fetch_changelog","namespace":"research"},"research.fetch_migration_guide":{"name":"research.fetch_migration_guide","namespace":"research"}}
+    }
+  },
+  "child_f19038d12a8a": {
+    events: [
+      {"event_id":"0d398299","event_type":"run.started","timestamp":"2026-06-04T15:19:46.122461Z","run_id":"child_f19038d12a8a","parent_run_id":null,"goal":"Independently inspect the evidence-locked paymentsdk migration","budget_steps":15},
+      {"event_id":"571dee07","event_type":"tool.call","timestamp":"2026-06-04T15:19:46.122499Z","run_id":"child_f19038d12a8a","parent_run_id":null,"tool_name":"migration.review_patch_links","arguments":{"recipe":{"$from_tool":"subagents.review_input","path":"output.recipe"}}},
+      {"event_id":"7171b738","event_type":"tool.result","timestamp":"2026-06-04T15:19:46.123973Z","run_id":"child_f19038d12a8a","parent_run_id":null,"tool_name":"migration.review_patch_links","result":{"output":{"verdict":{"recommendation":"accept","rationale":"Every applied hunk has a complete evidence path","risk_category":"low"}}},"tool_call_event_id":"571dee07"},
+      {"event_id":"63fb8d36","event_type":"run.completed","timestamp":"2026-06-04T15:19:46.124032Z","run_id":"child_f19038d12a8a","parent_run_id":null,"final_status":"completed","tool_call_count":1,"subagent_count":0}
+    ],
+    registry: {
+      "tool_count":4,"namespace_count":2,
+      "namespaces":{"migration":["migration.review_patch_links"],"repo":["repo.git_diff"],"report":["report.read_evidence_graph"],"tests":["tests.read_report"]},
+      "tools":{}
+    }
+  }
+};
+
+const DEMO_REVIEWER = {
+  "run_id":"child_f19038d12a8a","agent_name":"migration_reviewer",
+  "payload":{
+    "migration_review_verdict":{
+      "id":"review_89f0cd1c6ec4",
+      "accepted_hunk_ids":["applied_d98bd24b8434","applied_19dfb8785431"],
+      "rejected_hunk_ids":[],"missing_evidence":[],
+      "risk_category":"low","recommendation":"accept",
+      "rationale":"Every applied hunk has a complete evidence path and passing verification"
+    }
+  }
+};
+
+// ─── PLAYBACK CONTROL WIRING ─────────────────────────────────────────────────
+(function wirePlaybar() {
+  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
+  on('pb-play', togglePlay);
+  on('pb-restart', () => { pause(); setCursor(1); });
+  on('pb-end', () => { pause(); setCursor(STATE.events.length); });
+  on('pb-next-phase', () => stepPhase(1));
+  on('pb-prev-phase', () => stepPhase(-1));
+  const scrub = document.getElementById('pb-scrub');
+  if (scrub) scrub.addEventListener('input', e => { pause(); setCursor(parseInt(e.target.value, 10)); });
+  // Keyboard: space = play/pause, ←/→ = step event, [ / ] = step phase.
+  document.addEventListener('keydown', e => {
+    if (document.getElementById('app').classList.contains('hidden')) return;
+    if (e.target.tagName === 'INPUT') return;
+    if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); stepEvent(1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); stepEvent(-1); }
+    else if (e.key === ']') { stepPhase(1); }
+    else if (e.key === '[') { stepPhase(-1); }
+  });
+})();
+
+// ─── AUTO-LOAD on ?run= (when served over http) ──────────────────────────────
+(function () {
+  const run = new URLSearchParams(location.search).get('run');
+  if (!run) return;
+  loadFromPath(run).catch(err => {
+    console.error('Failed to load run from path:', err);
+    alert('Could not load run from "' + run + '": ' + err.message +
+          '\n\nServe the repo root over http (e.g. python3 -m http.server) and use ' +
+          'an absolute path like /artifacts/runs/<name>.');
+  });
+})();
+</script>
+</body>
+</html>

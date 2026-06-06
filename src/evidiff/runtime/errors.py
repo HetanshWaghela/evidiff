@@ -97,3 +97,20 @@ class UnprovenPatchError(EvidiffError):
     def __init__(self, detail: str) -> None:
         self.detail = detail
         super().__init__(f"Unproven patch: {detail}")
+
+
+class ConfigError(EvidiffError):
+    """Raised when configuration is invalid or incomplete."""
+
+
+class MissingCredentials(ConfigError):
+    """Raised when required credentials (e.g., GROQ_API_KEY) are missing."""
+
+
+class InvalidConfigValue(ConfigError):
+    """Raised when a configuration value is invalid (bad URL, bad boolean, etc.)."""
+
+    def __init__(self, key: str, detail: str) -> None:
+        self.key = key
+        self.detail = detail
+        super().__init__(f"Invalid config for {key}: {detail}")

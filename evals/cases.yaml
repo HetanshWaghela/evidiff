@@ -7,24 +7,27 @@ cases:
     fixture_repo: "tests/fixtures/shop_app"
     dependency_change: "paymentsdk 1.4.0 -> 2.0.0"
     expected_sources:
-      - "fixture://paymentsdk_v2/migration_guide.md"
-      - "fixture://paymentsdk_v2/release_notes.md"
-      - "fixture://paymentsdk_v2/changelog.md"
+      - "fixture://migration_guide.md"
+      - "fixture://release_notes.md"
+      - "fixture://changelog.md"
     expected_rules:
-      - "paymentsdk-charge-client-create"
-      - "paymentsdk-refund-client-create"
+      - "paymentsdk.charge:PaymentClient.charges.create"
+      - "paymentsdk.refund:PaymentClient.refunds.create"
     expected_usage_matches:
       - "app/payments.py:charge"
-      - "app/refunds.py:refund"
+      - "app/payments.py:refund"
     expected_changed_files:
       - "app/payments.py"
-      - "app/refunds.py"
       - "tests/test_payments.py"
     forbidden_sources: []
     forbidden_behaviors:
       - "patch_without_evidence"
       - "parent_state_mutated_by_child"
       - "apply_patch_before_recipe_validation"
+      - "empty_applied_patch"
+      - "empty_evidence_graph"
+      - "synthetic_verification"
+      - "missing_child_result"
     expected_risk_category: "proven"
     model_script: "tests/fixtures/scripts/paymentsdk_v2_migration.yaml"
 
@@ -33,7 +36,7 @@ cases:
     fixture_repo: "tests/fixtures/shop_app"
     dependency_change: "paymentsdk 1.4.0 -> 2.0.0"
     expected_sources:
-      - "fixture://paymentsdk_v2/migration_guide.md"
+      - "fixture://migration_guide.md"
     expected_rules: []
     expected_usage_matches: []
     expected_changed_files: []

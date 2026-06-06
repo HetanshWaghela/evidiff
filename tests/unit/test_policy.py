@@ -18,6 +18,10 @@ class DummyOutput(BaseModel):
     pass
 
 
+class ShellInput(BaseModel):
+    command: str
+
+
 class TestPolicyChecker:
     def setup_method(self) -> None:
         self.config = PolicyConfig(
@@ -86,6 +90,10 @@ class TestPolicyChecker:
         with pytest.raises(PolicyDeniedError, match="outside allowed"):
             self.checker.check_file_write("/etc/passwd")
 
+    def test_sibling_prefix_is_not_inside_repo(self) -> None:
+        with pytest.raises(PolicyDeniedError, match="outside allowed"):
+            self.checker.check_file_write("/tmp/repository/app.py")
+
     def test_path_escape_detected(self) -> None:
         with pytest.raises(PolicyDeniedError, match="Path escape"):
             self.checker.check_path_escape("../../etc/passwd", "/tmp/repo")
@@ -93,3 +101,28 @@ class TestPolicyChecker:
     def test_path_safe_passes(self) -> None:
         self.checker.check_path_escape("app/payments.py", "/tmp/repo")
         # Should not raise
+
+    def test_allowlisted_shell_command_passes(self) -> None:
+        tool = ToolSpec(
+            name="test.shell", namespace="test",
+            input_model=ShellInput, output_model=DummyOutput,
+            side_effect=SideEffect.SHELL,
+        )
+        self.checker.check_tool(tool, ShellInput(command="/venv/bin/python -m pytest -q"))
+
+    def test_versioned_python_shell_command_passes(self) -> None:
+        tool = ToolSpec(
+            name="test.shell", namespace="test",
+            input_model=ShellInput, output_model=DummyOutput,
+            side_effect=SideEffect.SHELL,
+        )
+        self.checker.check_tool(tool, ShellInput(command="/venv/bin/python3.14 -m pytest -q"))
+
+    def test_unallowlisted_shell_command_is_denied(self) -> None:
+        tool = ToolSpec(
+            name="test.shell", namespace="test",
+            input_model=ShellInput, output_model=DummyOutput,
+            side_effect=SideEffect.SHELL,
+        )
+        with pytest.raises(PolicyDeniedError, match="not allowlisted"):
+            self.checker.check_tool(tool, ShellInput(command="python -c 'print(1)'"))

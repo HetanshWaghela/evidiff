@@ -7,7 +7,7 @@ import pytest
 from evidiff.models.evidence import MigrationClaim, RejectedSource, SourceCard
 from evidiff.models.rules import MigrationRule
 from evidiff.models.impact import UsageMatch, ImpactGraph, ImpactNode, ImpactEdge
-from evidiff.models.migration import PatchHunkPlan, MigrationRecipe
+from evidiff.models.migration import EditOperation, PatchHunkPlan, MigrationRecipe
 from evidiff.models.verification import (
     TestFailure, VerificationReport,
 )
@@ -141,6 +141,9 @@ class TestMigrationRecipe:
                 PatchHunkPlan(
                     usage_match_ids=["u1"],
                     migration_rule_ids=["r1"],
+                    source_claim_ids=["c1"],
+                    source_card_ids=["s1"],
+                    edit=EditOperation(old_text="old", new_text="new"),
                 ),
             ]
         )
@@ -149,7 +152,13 @@ class TestMigrationRecipe:
     def test_partial_coverage(self) -> None:
         recipe = MigrationRecipe(
             hunk_plans=[
-                PatchHunkPlan(usage_match_ids=["u1"], migration_rule_ids=["r1"]),
+                PatchHunkPlan(
+                    usage_match_ids=["u1"],
+                    migration_rule_ids=["r1"],
+                    source_claim_ids=["c1"],
+                    source_card_ids=["s1"],
+                    edit=EditOperation(old_text="old", new_text="new"),
+                ),
                 PatchHunkPlan(usage_match_ids=[], migration_rule_ids=["r2"]),
             ]
         )
@@ -178,7 +187,7 @@ class TestMigrationRecipe:
 class TestVerificationReport:
     def test_defaults(self) -> None:
         report = VerificationReport()
-        assert report.passed is True
+        assert report.passed is False
         assert len(report.failures) == 0
 
     def test_with_failures(self) -> None:

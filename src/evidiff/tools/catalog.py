@@ -12,7 +12,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from evidiff.runtime.registry import (
-    RiskLevel, SideEffect,
+    AgentState, RiskLevel, SideEffect,
     ToolSpec,
 )
 from evidiff.tools.dependency import dependency_tools
@@ -24,6 +24,8 @@ from evidiff.tools.tests import tests_tools
 from evidiff.tools.report import report_tools
 from evidiff.tools.eval import eval_tools
 from evidiff.tools.subagents import build_subagent_tools
+from evidiff.tools.tier_b import tier_b_tools
+from evidiff.tools.github import github_tools
 
 
 # --- Tier C input/output models ---
@@ -56,6 +58,8 @@ def _unsupported_spec(name: str, namespace: str, description: str) -> ToolSpec:
         output_model=UnsupportedOutput,
         side_effect=SideEffect.NONE,
         risk_level=RiskLevel.READ,
+        support_tier="C",
+        supported=False,
     ).with_impl(unsupported_impl)
 
 
@@ -80,42 +84,30 @@ def build_tool_catalog(subagent_manager: Any = None) -> list[ToolSpec]:
     tools.extend(tests_tools)
     tools.extend(report_tools)
     tools.extend(eval_tools)
+    tools.extend(tier_b_tools)
+    tools.extend(github_tools)
 
     # Subagent tools (real if manager provided, stubs otherwise)
     tools.extend(build_subagent_tools(subagent_manager))
 
     # Tier B/C: additional tools to reach 67
 
-    # dependency namespace (need 9 total, have 3)
+    # dependency namespace (have 5 implemented, need 9 total)
     tools.extend([
-        _unsupported_spec("dependency.detect_managers", "dependency", "Detect package managers in repo"),
-        _unsupported_spec("dependency.list_dependencies", "dependency", "List all dependencies"),
-        _unsupported_spec("dependency.compare_versions", "dependency", "Compare dependency versions"),
-        _unsupported_spec("dependency.check_advisory", "dependency", "Check security advisories"),
         _unsupported_spec("dependency.update_manifest", "dependency", "Update manifest file"),
-        _unsupported_spec("dependency.decision_score", "dependency", "Score dependency decision"),
     ])
 
-    # research namespace (need 10 total, have 2)
+    # research namespace (have 6 implemented, need 10 total)
     tools.extend([
         _unsupported_spec("research.search_web", "research", "Search web for information"),
         _unsupported_spec("research.fetch_url", "research", "Fetch URL content"),
         _unsupported_spec("research.search_github_issues", "research", "Search GitHub issues"),
         _unsupported_spec("research.search_github_code", "research", "Search GitHub code"),
-        _unsupported_spec("research.fetch_release_notes", "research", "Fetch release notes"),
-        _unsupported_spec("research.fetch_changelog", "research", "Fetch changelog"),
         _unsupported_spec("research.fetch_migration_guide", "research", "Fetch migration guide"),
-        _unsupported_spec("research.dedupe_sources", "research", "Deduplicate sources"),
     ])
 
     # repo namespace (need 9 total, have 3)
     tools.extend([
-        _unsupported_spec("repo.build_tree", "repo", "Build repository file tree"),
-        _unsupported_spec("repo.detect_stack", "repo", "Detect tech stack"),
-        _unsupported_spec("repo.read_file", "repo", "Read single file"),
-        _unsupported_spec("repo.find_configs", "repo", "Find configuration files"),
-        _unsupported_spec("repo.find_entrypoints", "repo", "Find entry points"),
-        _unsupported_spec("repo.git_status", "repo", "Get git status"),
     ])
 
     # symbols namespace (need 7 total, have 3)
@@ -133,18 +125,88 @@ def build_tool_catalog(subagent_manager: Any = None) -> list[ToolSpec]:
     tools.extend([
         _unsupported_spec("tests.run_command", "tests", "Run arbitrary command"),
         _unsupported_spec("tests.coverage_for_symbols", "tests", "Get coverage for symbols"),
-        _unsupported_spec("tests.read_report", "tests", "Read test report"),
     ])
 
-    # report namespace (need 6 total, have 2)
+    # report namespace (have 5 implemented, need 6 total)
     tools.extend([
-        _unsupported_spec("report.write_risk_register", "report", "Write risk register"),
         _unsupported_spec("report.write_memo", "report", "Write memo"),
-        _unsupported_spec("report.export_trace", "report", "Export trace"),
-        _unsupported_spec("report.read_evidence_graph", "report", "Read evidence graph"),
     ])
 
-    return tools
+    compositions = {
+        "repo.prepare_workspace": ["dependency.read_manifest", "dependency.locate_dependency"],
+        "research.extract_source_cards": ["research.rank_sources"],
+        "research.rank_sources": ["research.extract_claims"],
+        "research.extract_claims": ["migration.extract_rules"],
+        "migration.extract_rules": [
+            "migration.classify_breaking_changes",
+            "migration.build_impact_graph",
+            "migration.generate_recipe",
+        ],
+        "migration.build_impact_graph": ["migration.generate_recipe"],
+        "migration.generate_recipe": ["migration.validate_recipe"],
+        "migration.validate_recipe": ["migration.apply_recipe"],
+        "migration.apply_recipe": [
+            "tests.build_verification_report",
+            "report.build_evidence_graph",
+        ],
+        "tests.run_unit_tests": ["tests.build_verification_report"],
+        "tests.build_verification_report": [
+            "report.build_evidence_graph",
+            "migration.review_patch_links",
+        ],
+        "report.build_evidence_graph": [
+            "migration.review_patch_links",
+            "report.write_evidence_graph",
+            "report.write_pr_dossier",
+            "report.write_risk_register",
+            "dependency.decision_score",
+        ],
+        "dependency.check_advisory": ["dependency.decision_score", "report.write_risk_register"],
+        "dependency.decision_score": ["report.write_risk_register"],
+        "subagents.spawn_migration_reviewer": ["report.write_pr_dossier"],
+    }
+    promotions = {
+        "repo.prepare_workspace": AgentState.DISCOVER_REPO,
+        "dependency.read_manifest": AgentState.DISCOVER_REPO,
+        "dependency.locate_dependency": AgentState.RESEARCH_UPSTREAM,
+        "dependency.check_advisory": AgentState.RESEARCH_UPSTREAM,
+        "dependency.decision_score": AgentState.DOSSIER,
+        "subagents.spawn_source_researcher": AgentState.RESEARCH_UPSTREAM,
+        "research.extract_source_cards": AgentState.RESEARCH_UPSTREAM,
+        "research.fetch_release_notes": AgentState.RESEARCH_UPSTREAM,
+        "research.fetch_changelog": AgentState.RESEARCH_UPSTREAM,
+        "research.rank_sources": AgentState.EXTRACT_RULES,
+        "research.extract_claims": AgentState.EXTRACT_RULES,
+        "migration.extract_rules": AgentState.EXTRACT_RULES,
+        "migration.classify_breaking_changes": AgentState.MAP_IMPACT,
+        "repo.search_text": AgentState.MAP_IMPACT,
+        "symbols.find_imports": AgentState.MAP_IMPACT,
+        "symbols.find_call_sites": AgentState.MAP_IMPACT,
+        "migration.build_impact_graph": AgentState.MAP_IMPACT,
+        "tests.detect_commands": AgentState.PLAN_RECIPE,
+        "migration.generate_recipe": AgentState.PLAN_RECIPE,
+        "migration.validate_recipe": AgentState.APPLY_PATCH,
+        "migration.apply_recipe": AgentState.VERIFY,
+        "tests.select_impacted_tests": AgentState.VERIFY,
+        "tests.run_unit_tests": AgentState.VERIFY,
+        "tests.build_verification_report": AgentState.VERIFY,
+        "tests.analyze_failures": AgentState.REVIEW,
+        "repo.git_diff": AgentState.REVIEW,
+        "migration.review_patch_links": AgentState.REVIEW,
+        "report.build_evidence_graph": AgentState.REVIEW,
+        "report.write_risk_register": AgentState.DOSSIER,
+        "report.export_trace": AgentState.DONE,
+        "subagents.spawn_migration_reviewer": AgentState.DOSSIER,
+        "report.write_evidence_graph": AgentState.DOSSIER,
+        "report.write_pr_dossier": AgentState.DOSSIER,
+    }
+    return [
+        spec.model_copy(update={
+            "composes_with": compositions.get(spec.name, spec.composes_with),
+            "promotes_to": promotions.get(spec.name, spec.promotes_to),
+        })
+        for spec in tools
+    ]
 
 
 # Singleton catalog (no subagent manager, stubs only)

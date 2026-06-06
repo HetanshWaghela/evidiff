@@ -13,7 +13,7 @@ from evidiff.runtime.events import BaseEvent
 from evidiff.runtime.policy import PolicyChecker, PolicyConfig
 from evidiff.runtime.rate_limit import RateLimiter
 from evidiff.runtime.registry import ToolRegistry, ToolSpec
-from evidiff.runtime.retry import retry_with_backoff, should_retry
+from evidiff.runtime.retry import retry_with_backoff
 from evidiff.runtime.tracing import Tracer
 from evidiff.runtime.agent import ToolResult
 
@@ -46,6 +46,11 @@ class Executor:
         )
         self.tracer = Tracer() if self.config.enable_tracing else None
         self.events: list[BaseEvent] = []
+        self._run_id: str | None = None
+
+    def set_run_id(self, run_id: str) -> None:
+        """Set the current run ID for span attributes."""
+        self._run_id = run_id
 
     async def execute(
         self,
@@ -79,14 +84,29 @@ class Executor:
             return ToolResult(tool_name=tool_name, error=f"Policy denied: {e}")
 
         # 4. Rate limit
-        await self.rate_limiter.acquire()
+        if self.tracer:
+            with self.tracer.start_span(
+                "rate_limit.wait",
+                {
+                    "tool.name": tool_name,
+                    "tool.namespace": spec.namespace,
+                    "run.id": self._run_id or "",
+                },
+            ):
+                await self.rate_limiter.acquire()
+        else:
+            await self.rate_limiter.acquire()
 
         # 5. Trace
         span_context = None
         if self.tracer:
             span_context = self.tracer.start_span(
                 f"tool.{tool_name}",
-                {"tool.name": tool_name, "tool.namespace": spec.namespace},
+                {
+                    "tool.name": tool_name,
+                    "tool.namespace": spec.namespace,
+                    "run.id": self._run_id or "",
+                },
             )
 
         try:
@@ -99,8 +119,23 @@ class Executor:
             # 6. Output validation
             if result.error:
                 return result
-
-            return result
+            try:
+                raw_output = (
+                    result.output.model_dump()
+                    if hasattr(result.output, "model_dump")
+                    else result.output
+                )
+                validated_output = spec.output_model.model_validate(raw_output)
+            except Exception as e:
+                return ToolResult(
+                    tool_name=tool_name,
+                    error=f"Output validation error: {e}",
+                )
+            return ToolResult(
+                tool_name=tool_name,
+                output=validated_output,
+                artifact_ids=result.artifact_ids,
+            )
 
         except Exception as e:
             return ToolResult(tool_name=tool_name, error=f"Execution error: {e}")
@@ -115,13 +150,27 @@ class Executor:
                 error=f"No implementation for {spec.name}",
             )
 
-        if spec.retry_policy.max_retries > 0 and should_retry(
-            Exception("check"), spec.retry_policy
-        ):
+        retry_attrs = {
+            "tool.name": spec.name,
+            "tool.namespace": spec.namespace,
+            "run.id": self._run_id or "",
+            "retry.max_retries": spec.retry_policy.max_retries,
+        }
+
+        if spec.retry_policy.max_retries > 0:
             try:
-                output = await retry_with_backoff(
-                    spec._impl, args, spec.retry_policy
-                )
+                if self.tracer:
+                    with self.tracer.start_span(
+                        f"retry.{spec.name}",
+                        retry_attrs,
+                    ):
+                        output = await retry_with_backoff(
+                            spec._impl, args, spec.retry_policy
+                        )
+                else:
+                    output = await retry_with_backoff(
+                        spec._impl, args, spec.retry_policy
+                    )
                 return ToolResult(tool_name=spec.name, output=output)
             except Exception as e:
                 return ToolResult(tool_name=spec.name, error=str(e))

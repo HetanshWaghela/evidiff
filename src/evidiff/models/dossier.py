@@ -16,9 +16,13 @@ class PatchHunkEvidence(BaseModel):
     file_path: str = ""
     hunk_id: str = ""
     source_card_ids: list[str] = Field(default_factory=list)
+    source_claim_ids: list[str] = Field(default_factory=list)
     migration_rule_ids: list[str] = Field(default_factory=list)
     usage_match_ids: list[str] = Field(default_factory=list)
     verification_refs: list[str] = Field(default_factory=list)
+    unified_diff: str = ""
+    evidence_path: list[str] = Field(default_factory=list)
+    reviewer_accepted: bool = False
 
 
 class MigrationDossier(BaseModel):
@@ -32,5 +36,7 @@ class MigrationDossier(BaseModel):
     impact_graph_artifact_id: str = ""
     patch_summary: list[PatchHunkEvidence] = Field(default_factory=list)
     verification_report_id: str = ""
+    review_verdict_id: str = ""
+    rejected_sources: list[dict] = Field(default_factory=list)
     unresolved_risks: list[str] = Field(default_factory=list)
     risk_category: str = "unproven"

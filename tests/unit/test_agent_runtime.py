@@ -11,7 +11,8 @@ from evidiff.runtime.events import (
     ToolCallEvent,
 )
 from evidiff.runtime.model_client import AgentDecision, FakeModelClient, FinalResult
-from evidiff.runtime.registry import ToolRegistry, ToolSpec
+from evidiff.runtime.registry import AgentState, ToolRegistry, ToolSpec
+from evidiff.tools.catalog import build_tool_catalog
 
 
 # --- Test models ---
@@ -33,6 +34,11 @@ class NoopOutput(BaseModel):
     ok: bool = True
 
 
+class SpawnOutput(BaseModel):
+    status: str = "error"
+    child_run_id: str = ""
+
+
 # --- Helpers ---
 
 
@@ -46,6 +52,10 @@ async def noop_impl(args: NoopInput) -> NoopOutput:
 
 async def fail_impl(args: NoopInput) -> NoopOutput:
     raise RuntimeError("intentional failure")
+
+
+async def failed_spawn_impl(args: NoopInput) -> SpawnOutput:
+    return SpawnOutput()
 
 
 def _make_registry() -> ToolRegistry:
@@ -118,6 +128,60 @@ class TestFakeModelClient:
 
 
 class TestAgentRuntime:
+    @pytest.mark.asyncio
+    async def test_proof_runtime_rejects_premature_completed_final(self) -> None:
+        reg = ToolRegistry()
+        for spec in build_tool_catalog():
+            reg.register(spec)
+        runtime = AgentRuntime(
+            model_client=FakeModelClient([
+                AgentDecision(final=FinalResult(summary="done", status="completed")),
+            ]),
+            registry=reg,
+            goal="migration",
+            budget=RunBudget(max_steps=2, remaining_steps=2),
+        )
+        state = await runtime.run()
+        assert state.terminal_result is not None
+        assert state.terminal_result.status == "budget_exceeded"
+        assert state.current_state.value == "init"
+
+    def test_proof_runtime_requires_written_dossier_before_completed_final(self) -> None:
+        reg = ToolRegistry()
+        for spec in build_tool_catalog():
+            reg.register(spec)
+        runtime = AgentRuntime(model_client=FakeModelClient(), registry=reg, goal="migration")
+        runtime.state.current_state = AgentState.DOSSIER
+        final = FinalResult(summary="done", status="completed")
+
+        assert runtime._can_accept_final(final) is False
+        runtime._tool_results["report.write_pr_dossier"] = {
+            "output": {"written": True}
+        }
+        assert runtime._can_accept_final(final) is True
+
+    @pytest.mark.asyncio
+    async def test_failed_spawn_does_not_count_as_subagent_run(self) -> None:
+        reg = _make_registry()
+        reg.register(
+            ToolSpec(
+                name="subagents.spawn_fake",
+                namespace="subagents",
+                input_model=NoopInput,
+                output_model=SpawnOutput,
+            ).with_impl(failed_spawn_impl)
+        )
+        runtime = AgentRuntime(
+            model_client=FakeModelClient([
+                AgentDecision(tool_name="subagents.spawn_fake", arguments={}),
+                AgentDecision(final=FinalResult(summary="done")),
+            ]),
+            registry=reg,
+            goal="test",
+        )
+        state = await runtime.run()
+        assert state.subagent_count == 0
+
     @pytest.mark.asyncio
     async def test_tool_executes_through_registry_lookup(self) -> None:
         reg = _make_registry()

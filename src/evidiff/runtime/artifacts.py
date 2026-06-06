@@ -12,6 +12,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from evidiff.runtime.paths import is_within
+
 
 class ArtifactManifest(BaseModel):
     """Entry in the artifact manifest."""
@@ -81,7 +83,7 @@ class ArtifactStore:
             raise ValueError(f"Symlink not allowed: {relative_path}")
 
         target = raw_path.resolve()
-        if not str(target).startswith(str(self.root.resolve())):
+        if not is_within(target, self.root):
             raise ValueError(
                 f"Path escape detected: {relative_path} resolves outside artifact root"
             )

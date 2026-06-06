@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -46,6 +47,8 @@ async def run_demo() -> dict:
 
     # Setup
     artifact_root = Path("artifacts/runs/demo_paymentsdk")
+    if artifact_root.exists():
+        shutil.rmtree(artifact_root)
     artifact_root.mkdir(parents=True, exist_ok=True)
 
     # Create SubagentManager
@@ -77,6 +80,7 @@ async def run_demo() -> dict:
         registry=registry,
         goal="Migrate paymentsdk from v1.4.0 to v2.0.0",
         budget=budget,
+        context_manager=context_manager,
     )
 
     # Run
@@ -84,7 +88,7 @@ async def run_demo() -> dict:
     state = await runtime.run()
 
     # Compact context if needed
-    if context_manager.should_compact(runtime.events):
+    if context_manager._compaction_count == 0 and context_manager.should_compact(runtime.events):
         compaction_event = context_manager.compact(runtime.events, state.run_id)
         print(f"\nContext compacted: {compaction_event.events_compacted} events")
 
@@ -95,6 +99,11 @@ async def run_demo() -> dict:
         for e in errors:
             print(f"  - {e.tool_name}: {e.error_message}")
         sys.exit(1)
+    if not state.terminal_result or state.terminal_result.status != "completed":
+        raise RuntimeError(
+            "Demo ended without successful completion: "
+            f"{state.terminal_result.status if state.terminal_result else 'unknown'}"
+        )
 
     # Summary
     print("\n" + "=" * 60)
@@ -121,6 +130,30 @@ async def run_demo() -> dict:
             f.write(event.model_dump_json() + "\n")
     print(f"\nEvents written to: {events_file}")
 
+    # Persist verification proof objects so every dossier artifact reference resolves.
+    outputs = {}
+    for event in runtime.events:
+        if event.event_type == EventType.TOOL_RESULT:
+            outputs[event.tool_name] = event.result.get("output", {})
+    verification = outputs.get("tests.build_verification_report", {}).get(
+        "verification_report", {}
+    )
+    if verification:
+        subagent_manager.artifact_store.write_json(
+            verification["id"],
+            verification,
+            artifact_type="verification_reports",
+            writer_tool="tests.build_verification_report",
+        )
+        for result in verification.get("results", []):
+            subagent_manager.artifact_store.write_json(
+                result["id"],
+                result,
+                artifact_type="verification_results",
+                writer_tool="tests.build_verification_report",
+                parent_artifact_ids=[verification["id"]],
+            )
+
     # Save golden trace with derived counts
     golden_trace = {
         "run_id": state.run_id,
@@ -130,8 +163,10 @@ async def run_demo() -> dict:
         "subagent_count": state.subagent_count,
         "has_context_compaction": context_manager._compaction_count > 0,
         "final_status": state.terminal_result.status if state.terminal_result else "unknown",
+        "artifact_root": str(artifact_root),
         "dossier_path": str(artifact_root / "migration_dossier.md"),
         "events": [e.model_dump() for e in runtime.events],
+        "artifact_manifest": subagent_manager.artifact_store.get_manifest().model_dump(),
     }
     trace_file = artifact_root / "golden_trace.json"
     trace_file.write_text(json.dumps(golden_trace, indent=2, default=str))

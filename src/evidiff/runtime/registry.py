@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -103,6 +103,9 @@ class ToolSpec(BaseModel):
     visible_in_states: list[AgentState] = Field(default_factory=list)
     output_artifact_types: list[ArtifactType] = Field(default_factory=list)
     composes_with: list[str] = Field(default_factory=list)
+    support_tier: Literal["A", "B", "C"] = "A"
+    supported: bool = True
+    promotes_to: AgentState | None = None
 
     # The actual function to execute (not serialized)
     _impl: Callable[..., Any] | None = None
@@ -134,8 +137,17 @@ class ToolRegistry:
         self._namespaces.setdefault(spec.namespace, []).append(spec.name)
 
     def get(self, name: str) -> ToolSpec:
-        """Get a tool by name. Raises ToolNotFoundError if missing."""
+        """Get a tool by name. Raises ToolNotFoundError if missing.
+
+        Tolerates alternate namespace separators the model sometimes emits in
+        place of the canonical dot (e.g. the OpenAI-compatible provider form
+        ``repo__git_diff`` or ``repo::git_diff``): these normalize to
+        ``repo.git_diff`` rather than failing as an unknown tool.
+        """
         if name not in self._tools:
+            normalized = name.replace("::", ".").replace("__", ".")
+            if normalized in self._tools:
+                return self._tools[normalized]
             raise ToolNotFoundError(name)
         return self._tools[name]
 
@@ -205,6 +217,10 @@ class ToolRegistry:
                     "side_effect": spec.side_effect.value,
                     "risk_level": spec.risk_level.value,
                     "idempotency": spec.idempotency.value,
+                    "support_tier": spec.support_tier,
+                    "supported": spec.supported,
+                    "composes_with": spec.composes_with,
+                    "promotes_to": spec.promotes_to.value if spec.promotes_to else None,
                 }
                 for name, spec in self._tools.items()
             },

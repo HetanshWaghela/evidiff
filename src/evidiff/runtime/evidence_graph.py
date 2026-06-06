@@ -25,6 +25,7 @@ class EdgeType(str, Enum):
     PLANS = "plans"             # usage/rule produces patch hunk plan
     CHANGES = "changes"         # patch hunk modifies usage
     VERIFIES = "verifies"       # test/check verifies hunk or rule
+    REVIEWS = "reviews"         # reviewer accepts or challenges verification
     CHALLENGES = "challenges"   # review finding challenges evidence
 
 
@@ -161,40 +162,116 @@ class EvidenceGraph:
         return paths
 
     def validate_patch_evidence_path(self, patch_hunk_plan_id: str) -> tuple[bool, list[str]]:
-        """Validate that a patch hunk plan has a complete evidence path.
+        """Validate the source-to-plan portion of an evidence path."""
+        return self._validate_path_to_target(
+            patch_hunk_plan_id,
+            "patch_hunk_plan",
+            ["source_card", "claim", "rule", "usage_match", "patch_hunk_plan"],
+        )
 
-        Required path:
-          SourceCard -> MigrationClaim -> MigrationRule -> UsageMatch -> PatchHunkPlan
+    def validate_applied_patch_evidence_path(
+        self, patch_hunk_id: str
+    ) -> tuple[bool, list[str]]:
+        """Validate a complete source-to-verification path through an applied hunk."""
+        node = self._nodes.get(patch_hunk_id)
+        if not node or node.kind != "patch_hunk":
+            return False, [f"Node {patch_hunk_id} is not a patch_hunk"]
 
-        Returns (is_valid, path_description).
-        """
-        node = self._nodes.get(patch_hunk_plan_id)
-        if not node or node.kind != "patch_hunk_plan":
-            return False, [f"Node {patch_hunk_plan_id} is not a patch_hunk_plan"]
-
-        # Required intermediate node kinds in order
-        required_kinds = ["source_card", "claim", "rule", "usage_match"]
-
-        # Find path from SourceCard to this PatchHunkPlan
-        source_nodes = self.nodes_by_kind("source_card")
-        if not source_nodes:
-            return False, ["No source cards in graph"]
-
-        for src in source_nodes:
-            # BFS to find path with required intermediate kinds
-            path = self._find_path_with_kinds(
-                src.id, patch_hunk_plan_id, required_kinds
-            )
-            if path:
-                path_labels = []
-                for pid in path:
-                    n = self._nodes[pid]
-                    path_labels.append(f"{n.kind}:{n.label or n.id}")
-                return True, [" -> ".join(path_labels)]
-
-        return False, [
-            f"No complete evidence path from source_card to patch_hunk_plan {patch_hunk_plan_id}"
+        required = [
+            "source_card",
+            "claim",
+            "rule",
+            "usage_match",
+            "patch_hunk_plan",
+            "patch_hunk",
         ]
+        required_edges = [
+            EdgeType.SUPPORTS,
+            EdgeType.SUPPORTS,
+            EdgeType.MATCHES,
+            EdgeType.PLANS,
+            EdgeType.CHANGES,
+        ]
+        for source in self.nodes_by_kind("source_card"):
+            path = self._find_exact_kind_path(
+                source.id, patch_hunk_id, required, required_edges
+            )
+            if not path:
+                continue
+            for edge in self.get_edges_from(patch_hunk_id, EdgeType.VERIFIES):
+                verification = self.get_node(edge.target_id)
+                data = verification.data if verification else {}
+                if (
+                    verification
+                    and verification.kind == "verification"
+                    and isinstance(data, dict)
+                    and data.get("passed") is True
+                    and patch_hunk_id in data.get("affected_hunk_ids", [])
+                ):
+                    return True, [self._describe_path(path + [verification.id])]
+        return False, [
+            f"No complete evidence path from source_card through patch_hunk "
+            f"{patch_hunk_id} to verification"
+        ]
+
+    def _validate_path_to_target(
+        self,
+        target_id: str,
+        target_kind: str,
+        required_kinds: list[str],
+    ) -> tuple[bool, list[str]]:
+        node = self._nodes.get(target_id)
+        if not node or node.kind != target_kind:
+            return False, [f"Node {target_id} is not a {target_kind}"]
+        sources = self.nodes_by_kind("source_card")
+        if not sources:
+            return False, ["No source cards in graph"]
+        for source in sources:
+            path = self._find_exact_kind_path(source.id, target_id, required_kinds)
+            if path:
+                return True, [self._describe_path(path)]
+        return False, [f"No complete evidence path from source_card to {target_kind} {target_id}"]
+
+    def _describe_path(self, path: list[str]) -> str:
+        return " -> ".join(
+            f"{self._nodes[node_id].kind}:{self._nodes[node_id].label or node_id}"
+            for node_id in path
+        )
+
+    def _find_exact_kind_path(
+        self,
+        start_id: str,
+        end_id: str,
+        required_kinds: list[str],
+        required_edges: list[EdgeType] | None = None,
+    ) -> list[str] | None:
+        """Find a path whose node kinds match the required sequence exactly."""
+        from collections import deque
+
+        queue: deque[tuple[str, int, list[str]]] = deque([(start_id, 0, [start_id])])
+        visited: set[tuple[str, int]] = set()
+        while queue:
+            node_id, index, path = queue.popleft()
+            node = self._nodes.get(node_id)
+            if node is None or index >= len(required_kinds) or node.kind != required_kinds[index]:
+                continue
+            if node_id == end_id and index == len(required_kinds) - 1:
+                return path
+            state = (node_id, index)
+            if state in visited:
+                continue
+            visited.add(state)
+            for edge in self.get_edges_from(node_id):
+                if (
+                    edge.target_id not in path
+                    and (
+                        required_edges is None
+                        or index >= len(required_edges)
+                        or edge.edge_type == required_edges[index]
+                    )
+                ):
+                    queue.append((edge.target_id, index + 1, path + [edge.target_id]))
+        return None
 
     def _find_path_with_kinds(
         self,
@@ -254,9 +331,33 @@ class EvidenceGraph:
                 complete += 1
         return complete / len(patch_hunk_plan_ids)
 
+    def compute_applied_evidence_coverage(self, patch_hunk_ids: list[str]) -> float:
+        """Compute fraction of applied hunks with a full path to verification."""
+        if not patch_hunk_ids:
+            return 0.0
+        complete = sum(
+            1 for hunk_id in patch_hunk_ids
+            if self.validate_applied_patch_evidence_path(hunk_id)[0]
+        )
+        return complete / len(patch_hunk_ids)
+
     def to_dict(self) -> dict[str, Any]:
         """Serialize graph to a dictionary."""
         return {
             "nodes": [n.model_dump() for n in self._nodes.values()],
             "edges": [e.model_dump() for e in self._edges.values()],
         }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> EvidenceGraph:
+        """Rehydrate a graph and validate all referenced node IDs."""
+        graph = cls()
+        for raw_node in data.get("nodes", []):
+            graph.add_node(GraphNode(**raw_node))
+        for raw_edge in data.get("edges", []):
+            graph.add_edge(
+                raw_edge["source_id"],
+                raw_edge["target_id"],
+                EdgeType(raw_edge["edge_type"]),
+            )
+        return graph

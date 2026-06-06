@@ -1,0 +1,11 @@
+{
+  "advisory_id": "PYDANTIC-2023-001",
+  "severity": "medium",
+  "title": "pydantic v1.x deprecated APIs removed in v2",
+  "affected_versions": ["<2.0.0"],
+  "fixed_in": "2.0.0",
+  "description": "pydantic v1.x model methods .dict(), .json(), .copy(), parse_obj(), and parse_raw() have been removed in pydantic v2. Applications must migrate to the new model_dump(), model_dump_json(), model_copy(), model_validate(), and model_validate_json() methods.",
+  "references": [
+    "https://docs.pydantic.dev/latest/migration/"
+  ]
+}

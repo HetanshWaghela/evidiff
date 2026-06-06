@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import os
+import shlex
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
+from evidiff.models.migration import AppliedPatchHunk
+from evidiff.models.verification import CommandResult, VerificationReport, VerificationResult
 from evidiff.runtime.registry import ToolSpec, SideEffect, RiskLevel, AgentState
 
 
@@ -41,6 +46,25 @@ class RunCommandInput(BaseModel):
     command: str = ""
     repo_root: str = "."
     timeout_seconds: int = 60
+    environment: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("environment", mode="before")
+    @classmethod
+    def _coerce_environment(cls, v: Any) -> Any:
+        """Accept ``environment`` as a shell-style string and parse it to a dict.
+
+        Models often emit ``"PYTHONPATH='.evidiff_support:.' FOO=bar"`` instead
+        of a mapping. Parse space-separated ``KEY=VALUE`` pairs (stripping quotes)
+        so a stringy value doesn't fail validation and sink the run.
+        """
+        if isinstance(v, str):
+            env: dict[str, str] = {}
+            for token in shlex.split(v):
+                key, sep, val = token.partition("=")
+                if sep and key:
+                    env[key] = val
+            return env
+        return v
 
 
 class RunCommandOutput(BaseModel):
@@ -66,6 +90,35 @@ class AnalyzeFailuresOutput(BaseModel):
     failures: list[TestFailureAnalysis] = Field(default_factory=list)
     total_failures: int = 0
     root_cause_hint: str = ""
+
+
+class BuildVerificationReportInput(BaseModel):
+    command_result: dict[str, Any] = Field(default_factory=dict)
+    applied_hunks: list[dict[str, Any]] = Field(default_factory=list)
+    selected_tests: list[str] = Field(default_factory=list)
+
+    @field_validator("selected_tests", mode="before")
+    @classmethod
+    def _coerce_selected_tests(cls, v: Any) -> Any:
+        """Accept test entries as command dicts and reduce them to strings.
+
+        Models routinely forward the full ``tests.detect_commands`` objects
+        (``{"name": "pytest", "command": ...}``) here instead of names; pull out
+        a stable string field so a shape slip doesn't fail validation mid-run.
+        """
+        if isinstance(v, list):
+            out: list[str] = []
+            for item in v:
+                if isinstance(item, dict):
+                    out.append(str(item.get("name") or item.get("command") or item))
+                else:
+                    out.append(item)
+            return out
+        return v
+
+
+class BuildVerificationReportOutput(BaseModel):
+    verification_report: dict[str, Any] = Field(default_factory=dict)
 
 
 async def detect_commands(args: DetectCommandsInput) -> DetectCommandsOutput:
@@ -137,6 +190,19 @@ async def select_impacted_tests(args: SelectImpactedTestsInput) -> SelectImpacte
     )
 
 
+def _resolve_interpreter(argv: list[str]) -> list[str]:
+    """Rewrite a leading bare ``python``/``python3`` token to ``sys.executable``.
+
+    Many environments (e.g. venv-only machines) have no bare ``python`` on PATH,
+    so a hardcoded ``python -m pytest`` fails with ``No such file or directory``
+    and silently sinks verification. Binding to the running interpreter makes the
+    test command portable and ensures it uses the same env the agent runs under.
+    """
+    if argv and argv[0] in ("python", "python3"):
+        return [sys.executable, *argv[1:]]
+    return argv
+
+
 async def run_unit_tests(args: RunCommandInput) -> RunCommandOutput:
     """Run test command and capture output."""
     import time
@@ -144,9 +210,10 @@ async def run_unit_tests(args: RunCommandInput) -> RunCommandOutput:
 
     try:
         result = subprocess.run(
-            args.command,
-            shell=True,
+            _resolve_interpreter(shlex.split(args.command)),
+            shell=False,
             cwd=args.repo_root,
+            env={**os.environ, **args.environment},
             capture_output=True,
             text=True,
             timeout=args.timeout_seconds,
@@ -210,6 +277,39 @@ async def analyze_failures(args: AnalyzeFailuresInput) -> AnalyzeFailuresOutput:
     )
 
 
+async def build_verification_report(
+    args: BuildVerificationReportInput,
+) -> BuildVerificationReportOutput:
+    """Convert an actual command result into a typed, hunk-linked report."""
+    command = RunCommandOutput(**args.command_result)
+    hunks = [AppliedPatchHunk(**raw) for raw in args.applied_hunks]
+    result = VerificationResult(
+        command="python -m pytest",
+        exit_code=command.exit_code,
+        passed=command.passed,
+        stdout=command.stdout,
+        stderr=command.stderr,
+        affected_hunk_ids=[hunk.id for hunk in hunks],
+    )
+    report = VerificationReport(
+        selected_tests=args.selected_tests,
+        commands_run=[CommandResult(
+            command=result.command,
+            exit_code=result.exit_code,
+            stdout=result.stdout,
+            stderr=result.stderr,
+            duration_seconds=command.duration_seconds,
+        )],
+        results=[result],
+        passed=command.passed and bool(hunks),
+        evidence_complete=False,
+        review_accepted=False,
+        migration_proven=False,
+        coverage_notes=["Verification is necessary but not sufficient for migration proof."],
+    )
+    return BuildVerificationReportOutput(verification_report=report.model_dump())
+
+
 tests_tools: list[ToolSpec] = [
     ToolSpec(
         name="tests.detect_commands",
@@ -252,4 +352,14 @@ tests_tools: list[ToolSpec] = [
         risk_level=RiskLevel.READ,
         visible_in_states=[AgentState.VERIFY, AgentState.ANALYZE_FAILURE],
     ).with_impl(analyze_failures),
+    ToolSpec(
+        name="tests.build_verification_report",
+        namespace="tests",
+        description="Build a typed verification report from actual command output",
+        input_model=BuildVerificationReportInput,
+        output_model=BuildVerificationReportOutput,
+        side_effect=SideEffect.NONE,
+        risk_level=RiskLevel.READ,
+        visible_in_states=[AgentState.VERIFY, AgentState.REVIEW],
+    ).with_impl(build_verification_report),
 ]

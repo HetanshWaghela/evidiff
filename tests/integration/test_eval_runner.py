@@ -146,7 +146,11 @@ class TestSourceRankingValidator:
     def test_rejects_stale_blog(self) -> None:
         validator = SourceRankingValidator()
         accepted = [{"title": "Official Guide", "url": "fixture://migration_guide.md"}]
-        rejected = [{"title": "Stale Blog", "url": "fixture://stale_blog.md"}]
+        rejected = [{
+            "title": "Stale Blog",
+            "url": "fixture://stale_blog.md",
+            "rejection_reason": "lower authority than official guide",
+        }]
         result = validator.validate(accepted, rejected, ["stale_blog", "blog"])
         assert result.passed
 
@@ -196,6 +200,7 @@ class TestEvalRunner:
         case = EvalCase(
             id="bad_source_trap",
             forbidden_sources=["stale_blog", "blog"],
+            expected_risk_category="unproven",
         )
         trace = {
             "tool_calls": ["research.extract_source_cards", "research.rank_sources"],
@@ -204,10 +209,68 @@ class TestEvalRunner:
             "subagent_count": 2,
             "has_context_compaction": True,
             "accepted_sources": [{"title": "Official Guide", "url": "fixture://migration_guide.md"}],
-            "rejected_sources": [{"title": "Stale Blog", "url": "fixture://stale_blog.md"}],
+            "rejected_sources": [{
+                "title": "Stale Blog",
+                "url": "fixture://stale_blog.md",
+                "rejection_reason": "lower authority than official guide",
+            }],
+            "risk_category": "unproven",
             "dossier": {},
-            "available_artifacts": [],
-            "events": [],
+            "available_artifacts": ["child_result_1", "child_result_2"],
+            "events": [
+                {
+                    "event_type": "model.call",
+                    "run_id": "parent",
+                    "visible_tool_names": ["research.extract_source_cards"],
+                },
+                {
+                    "event_type": "tool.call",
+                    "run_id": "parent",
+                    "tool_name": "research.extract_source_cards",
+                },
+                {
+                    "event_type": "model.call",
+                    "run_id": "parent",
+                    "visible_tool_names": ["research.rank_sources"],
+                },
+                {
+                    "event_type": "tool.call",
+                    "run_id": "parent",
+                    "tool_name": "research.rank_sources",
+                },
+                {
+                    "event_type": "subagent.spawned",
+                    "run_id": "parent",
+                    "child_run_id": "child_1",
+                    "agent_name": "source_researcher",
+                    "allowed_tools": [],
+                },
+                {
+                    "event_type": "subagent.result",
+                    "run_id": "parent",
+                    "child_run_id": "child_1",
+                    "agent_name": "source_researcher",
+                    "final_status": "completed",
+                    "tool_call_count": 0,
+                    "result_artifact_id": "child_result_1",
+                },
+                {
+                    "event_type": "subagent.spawned",
+                    "run_id": "parent",
+                    "child_run_id": "child_2",
+                    "agent_name": "migration_reviewer",
+                    "allowed_tools": [],
+                },
+                {
+                    "event_type": "subagent.result",
+                    "run_id": "parent",
+                    "child_run_id": "child_2",
+                    "agent_name": "migration_reviewer",
+                    "final_status": "completed",
+                    "tool_call_count": 0,
+                    "result_artifact_id": "child_result_2",
+                },
+            ],
         }
         result = runner.run_case(case, trace)
         assert result.passed

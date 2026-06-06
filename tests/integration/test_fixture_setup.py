@@ -133,11 +133,17 @@ class TestModelValidation:
         assert match.symbol == "paymentsdk.charge"
 
     def test_recipe_evidence_coverage_computed(self) -> None:
-        from evidiff.models.migration import MigrationRecipe, PatchHunkPlan
+        from evidiff.models.migration import EditOperation, MigrationRecipe, PatchHunkPlan
         recipe = MigrationRecipe(
             evidence_link_coverage=0.99,
             hunk_plans=[
-                PatchHunkPlan(usage_match_ids=["u1"], migration_rule_ids=["r1"]),
+                PatchHunkPlan(
+                    usage_match_ids=["u1"],
+                    migration_rule_ids=["r1"],
+                    source_claim_ids=["c1"],
+                    source_card_ids=["s1"],
+                    edit=EditOperation(old_text="old", new_text="new"),
+                ),
                 PatchHunkPlan(usage_match_ids=[], migration_rule_ids=[]),
             ]
         )

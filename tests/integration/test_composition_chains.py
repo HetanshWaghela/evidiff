@@ -123,6 +123,9 @@ async def test_chain_recipe_validates_only_with_complete_coverage():
             "file_path": "app/payments.py",
             "usage_match_ids": [],
             "migration_rule_ids": [rules_result.rules[0]["id"]],
+            "source_claim_ids": ["claim_1"],
+            "source_card_ids": ["source_1"],
+            "edit": {"old_text": "old", "new_text": "new"},
             "strategy": "mechanical_replace",
             "rationale": "test",
         }]
@@ -140,6 +143,9 @@ async def test_chain_recipe_validates_only_with_complete_coverage():
             "file_path": "app/payments.py",
             "usage_match_ids": ["usage_001"],
             "migration_rule_ids": [rules_result.rules[0]["id"]],
+            "source_claim_ids": ["claim_1"],
+            "source_card_ids": ["source_1"],
+            "edit": {"old_text": "old", "new_text": "new"},
             "strategy": "mechanical_replace",
             "rationale": "test",
         }]
@@ -148,13 +154,15 @@ async def test_chain_recipe_validates_only_with_complete_coverage():
         recipe=recipe_complete,
         rules=rules_result.rules,
     ))
-    assert validate_result2.valid is True
+    assert validate_result2.valid is False
     assert validate_result2.evidence_coverage == 1.0
+    assert validate_result2.validation_token == ""
 
 
 @pytest.mark.asyncio
-async def test_chain_dossier_contains_evidence_links():
+async def test_chain_dossier_contains_evidence_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Chain: dossier contains links to source, rule, usage, patch, verification."""
+    monkeypatch.chdir(tmp_path)
     cards_result = await extract_source_cards(ExtractSourceCardsInput(corpus_dir=UPSTREAM))
     rules_result = await extract_rules(ExtractRulesInput(
         source_cards=cards_result.source_cards,
@@ -179,22 +187,23 @@ async def test_chain_dossier_contains_evidence_links():
         migration_rules=rules_result.rules[:1],
         recipe=recipe,
         verification_report={"passed": True},
-        output_path="/tmp/test_dossier.md",
+        output_path=str(tmp_path / "test_dossier.md"),
     ))
     assert dossier_result.written is True
-    assert dossier_result.risk_category == "proven"
+    assert dossier_result.risk_category == "unproven"
 
 
 @pytest.mark.asyncio
-async def test_evidence_graph_write():
+async def test_evidence_graph_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Test evidence graph writing."""
+    monkeypatch.chdir(tmp_path)
     graph_data = {
         "nodes": [{"id": "n1", "kind": "source_card", "label": "test"}],
         "edges": [],
     }
     result = await write_evidence_graph(WriteEvidenceGraphInput(
         evidence_graph=graph_data,
-        output_path="/tmp/test_graph.json",
+        output_path=str(tmp_path / "test_graph.json"),
     ))
     assert result.written is True
     assert result.node_count == 1

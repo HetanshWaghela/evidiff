@@ -177,8 +177,9 @@ async def write_report(args: WriteReportInput) -> WriteReportOutput:
     """Write eval report."""
     import json
     from pathlib import Path
+    from evidiff.runtime.paths import require_within
 
-    path = Path(args.output_path)
+    path = require_within(Path(args.output_path), [Path.cwd()], label="Eval output")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(args.report, indent=2))
     return WriteReportOutput(written=True, path=str(path))

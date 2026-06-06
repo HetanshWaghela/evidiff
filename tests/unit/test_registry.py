@@ -108,6 +108,9 @@ class TestToolSpec:
         assert spec.visible_in_states == []
         assert spec.output_artifact_types == []
         assert spec.composes_with == []
+        assert spec.support_tier == "A"
+        assert spec.supported is True
+        assert spec.promotes_to is None
 
     def test_with_impl_returns_new_spec(self) -> None:
         spec = _make_tool("t1")

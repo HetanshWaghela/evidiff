@@ -31,6 +31,7 @@ class WorkingMemory(BaseModel):
     verification_refs: list[str] = Field(default_factory=list)
     open_risks: list[str] = Field(default_factory=list)
     recent_tool_digest: list[str] = Field(default_factory=list)
+    recent_result_digest: list[str] = Field(default_factory=list)
     artifact_ids: list[str] = Field(default_factory=list)
 
     def add_completed_step(self, step: str) -> None:
@@ -46,6 +47,11 @@ class WorkingMemory(BaseModel):
         self.recent_tool_digest.append(entry)
         if len(self.recent_tool_digest) > 20:
             self.recent_tool_digest = self.recent_tool_digest[-10:]
+
+    def add_result_digest(self, entry: str) -> None:
+        self.recent_result_digest.append(entry)
+        if len(self.recent_result_digest) > 10:
+            self.recent_result_digest = self.recent_result_digest[-5:]
 
 
 class ContextManager:
@@ -69,6 +75,7 @@ class ContextManager:
         self.max_tokens_estimate = max_tokens_estimate
         self.memory = WorkingMemory()
         self._compaction_count = 0
+        self._last_compacted_event_count = 0
 
     def estimate_tokens(self, events: list[BaseEvent]) -> int:
         """Rough token estimate from events."""
@@ -79,9 +86,10 @@ class ContextManager:
 
     def should_compact(self, events: list[BaseEvent]) -> bool:
         """Check if compaction is needed."""
-        if len(events) >= self.max_events_before_compact:
+        pending = events[self._last_compacted_event_count:]
+        if len(pending) >= self.max_events_before_compact:
             return True
-        if self.estimate_tokens(events) >= self.max_tokens_estimate:
+        if self.estimate_tokens(pending) >= self.max_tokens_estimate:
             return True
         return False
 
@@ -94,17 +102,23 @@ class ContextManager:
 
         Preserves artifact refs and summarizes tool calls.
         """
+        pending = events[self._last_compacted_event_count:]
+        if not pending:
+            return ContextCompactedEvent(
+                run_id=run_id,
+                artifact_refs=[],
+                events_compacted=0,
+                tokens_saved_estimate=0,
+            )
         self._compaction_count += 1
 
         # Extract artifact refs from tool results
-        artifact_refs = []
+        artifact_refs: list[str] = []
         tool_calls = []
-        for event in events:
+        for event in pending:
             if event.event_type == EventType.TOOL_RESULT:
                 if hasattr(event, 'result') and isinstance(event.result, dict):
-                    output = event.result.get("output", {})
-                    if isinstance(output, dict) and "artifact_id" in output:
-                        artifact_refs.append(output["artifact_id"])
+                    artifact_refs.extend(_find_artifact_refs(event.result))
             elif event.event_type == EventType.TOOL_CALL:
                 tool_calls.append(event.tool_name)
 
@@ -119,20 +133,22 @@ class ContextManager:
         # Write compaction artifact
         compaction_data = {
             "compaction_number": self._compaction_count,
-            "events_compacted": len(events),
-            "artifact_refs": artifact_refs,
+            "events_compacted": len(pending),
+            "artifact_refs": sorted(set(artifact_refs)),
             "recent_tools": recent_tools,
             "memory_snapshot": self.memory.model_dump(),
         }
 
+        self.artifact_root.mkdir(parents=True, exist_ok=True)
         compaction_file = self.artifact_root / f"compaction_{self._compaction_count}.json"
         compaction_file.write_text(json.dumps(compaction_data, indent=2))
+        self._last_compacted_event_count = len(events)
 
         return ContextCompactedEvent(
             run_id=run_id,
-            artifact_refs=artifact_refs,
-            events_compacted=len(events),
-            tokens_saved_estimate=self.estimate_tokens(events),
+            artifact_refs=sorted(set(artifact_refs)),
+            events_compacted=len(pending),
+            tokens_saved_estimate=self.estimate_tokens(pending),
         )
 
     def build_prompt(self, goal: str, visible_tool_names: list[str]) -> str:
@@ -148,6 +164,29 @@ class ContextManager:
         if self.memory.recent_tool_digest:
             parts.append(f"Recent tools: {', '.join(self.memory.recent_tool_digest[-3:])}")
 
-        parts.append(f"Available tools: {', '.join(visible_tool_names[:10])}")
+        if self.memory.recent_result_digest:
+            parts.append("Recent results:\n" + "\n".join(self.memory.recent_result_digest[-3:]))
+
+        # Surface open risks / rejection feedback so the model corrects course.
+        if self.memory.open_risks:
+            parts.append("Warnings:\n" + "\n".join(self.memory.open_risks[-3:]))
+
+        parts.append(f"Available tools: {', '.join(visible_tool_names)}")
 
         return "\n".join(parts)
+
+
+def _find_artifact_refs(value: object) -> list[str]:
+    """Recursively collect artifact IDs from structured tool results."""
+    refs: list[str] = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in {"artifact_id", "result_artifact_id"} and isinstance(item, str) and item:
+                refs.append(item)
+            elif key in {"artifact_ids", "input_artifact_ids"} and isinstance(item, list):
+                refs.extend(str(entry) for entry in item if entry)
+            refs.extend(_find_artifact_refs(item))
+    elif isinstance(value, list):
+        for item in value:
+            refs.extend(_find_artifact_refs(item))
+    return refs

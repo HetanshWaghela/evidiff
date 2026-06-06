@@ -1,7 +1,8 @@
-"""Dependency tools: read_manifest, read_lockfile, locate_dependency."""
+"""Dependency tools: read_manifest, read_lockfile, locate_dependency, check_advisory, decision_score."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -199,3 +200,244 @@ dependency_tools: list[ToolSpec] = [
         visible_in_states=[AgentState.DISCOVER_REPO, AgentState.MAP_IMPACT],
     ).with_impl(locate_dependency),
 ]
+
+
+# --- check_advisory ---
+
+
+class CheckAdvisoryInput(BaseModel):
+    corpus_dir: str = ""
+    dep_name: str = ""
+    current_version: str = ""
+
+
+class AdvisoryInfo(BaseModel):
+    advisory_id: str = ""
+    severity: str = ""
+    title: str = ""
+    affected_versions: list[str] = Field(default_factory=list)
+    fixed_in: str = ""
+    description: str = ""
+    references: list[str] = Field(default_factory=list)
+
+
+class CheckAdvisoryOutput(BaseModel):
+    found: bool = False
+    advisories: list[dict[str, Any]] = Field(default_factory=list)
+    highest_severity: str = ""
+    upgrade_recommended: str = ""
+    source: str = ""
+
+
+_SEVERITY_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1, "informational": 0}
+
+
+async def check_advisory(args: CheckAdvisoryInput) -> CheckAdvisoryOutput:
+    """Check for known security advisories affecting a dependency.
+
+    Reads advisory.json from the corpus directory. When corpus_dir is empty
+    or no advisory exists, returns found=False. Network is never required;
+    advisory data comes from the local fixture corpus.
+    """
+    if not args.corpus_dir:
+        return CheckAdvisoryOutput()
+
+    corpus = Path(args.corpus_dir)
+    advisory_file = corpus / "advisory.json"
+    if not advisory_file.exists():
+        return CheckAdvisoryOutput()
+
+    try:
+        data = json.loads(advisory_file.read_text())
+    except (json.JSONDecodeError, OSError):
+        return CheckAdvisoryOutput()
+
+    advisory = AdvisoryInfo(
+        advisory_id=data.get("advisory_id", ""),
+        severity=data.get("severity", ""),
+        title=data.get("title", ""),
+        affected_versions=data.get("affected_versions", []),
+        fixed_in=data.get("fixed_in", ""),
+        description=data.get("description", ""),
+        references=data.get("references", []),
+    )
+
+    severity = advisory.severity.lower()
+    return CheckAdvisoryOutput(
+        found=True,
+        advisories=[advisory.model_dump()],
+        highest_severity=severity,
+        upgrade_recommended=advisory.fixed_in,
+        source=str(advisory_file),
+    )
+
+
+# --- decision_score ---
+
+
+class DecisionScoreInput(BaseModel):
+    source_cards: list[dict[str, Any]] = Field(default_factory=list)
+    migration_rules: list[dict[str, Any]] = Field(default_factory=list)
+    impact_graph: dict[str, Any] = Field(default_factory=dict)
+    verification_report: dict[str, Any] = Field(default_factory=dict)
+    advisory: dict[str, Any] = Field(default_factory=dict)
+    evidence_graph: dict[str, Any] = Field(default_factory=dict)
+
+
+class RiskFactor(BaseModel):
+    name: str
+    score: float
+    weight: float
+    reason: str
+
+
+class DecisionScoreOutput(BaseModel):
+    overall_score: float = 0.0
+    risk_level: str = ""
+    factors: list[dict[str, Any]] = Field(default_factory=list)
+    recommendation: str = ""
+    provenance: dict[str, Any] = Field(default_factory=dict)
+
+
+async def decision_score(args: DecisionScoreInput) -> DecisionScoreOutput:
+    """Compute a composable migration risk score from structured tool outputs.
+
+    Consumes outputs from source extraction, rule extraction, impact analysis,
+    verification, advisory check, and evidence graph building. Each factor
+    is independently scored and weighted, preserving provenance of every input.
+    """
+    factors: list[RiskFactor] = []
+
+    # Factor 1: Source quality
+    accepted = [c for c in args.source_cards if c.get("accepted", True)]
+    avg_authority = (
+        sum(c.get("authority_score", 0) for c in accepted) / len(accepted)
+        if accepted else 0
+    )
+    source_score = min(avg_authority, 1.0)
+    factors.append(RiskFactor(
+        name="source_quality",
+        score=round(source_score, 3),
+        weight=0.20,
+        reason=f"{len(accepted)} accepted sources, avg authority {avg_authority:.2f}",
+    ))
+
+    # Factor 2: Rule confidence
+    rules = args.migration_rules
+    high_conf = [r for r in rules if r.get("confidence", 0) >= 0.8]
+    rule_score = len(high_conf) / len(rules) if rules else 0
+    factors.append(RiskFactor(
+        name="rule_confidence",
+        score=round(rule_score, 3),
+        weight=0.20,
+        reason=f"{len(high_conf)}/{len(rules)} rules above 0.8 confidence",
+    ))
+
+    # Factor 3: Impact completeness
+    impact = args.impact_graph
+    usage_matches = impact.get("usage_matches", [])
+    impact_score = min(len(usage_matches) / 3, 1.0) if usage_matches else 0
+    factors.append(RiskFactor(
+        name="impact_completeness",
+        score=round(impact_score, 3),
+        weight=0.15,
+        reason=f"{len(usage_matches)} usage matches identified",
+    ))
+
+    # Factor 4: Verification status
+    verification = args.verification_report
+    tests_passed = verification.get("passed", False)
+    has_results = bool(verification.get("results"))
+    verify_score = 1.0 if (tests_passed and has_results) else 0.5 if has_results else 0.0
+    factors.append(RiskFactor(
+        name="verification_status",
+        score=round(verify_score, 3),
+        weight=0.25,
+        reason="tests passed" if tests_passed else "tests not passed or no results",
+    ))
+
+    # Factor 5: Advisory severity
+    advisory = args.advisory
+    severity = advisory.get("highest_severity", "").lower()
+    advisory_score = 1.0 - (_SEVERITY_RANK.get(severity, 0) / 4) if severity else 0.8
+    factors.append(RiskFactor(
+        name="advisory_risk",
+        score=round(advisory_score, 3),
+        weight=0.10,
+        reason=f"severity: {severity or 'none'}",
+    ))
+
+    # Factor 6: Evidence graph completeness
+    evidence = args.evidence_graph
+    coverage = evidence.get("coverage", 0)
+    evidence_score = coverage
+    factors.append(RiskFactor(
+        name="evidence_completeness",
+        score=round(evidence_score, 3),
+        weight=0.10,
+        reason=f"evidence coverage: {coverage:.2f}",
+    ))
+
+    overall = sum(f.score * f.weight for f in factors)
+    overall = round(overall, 3)
+
+    if overall >= 0.8:
+        level = "proven"
+        rec = "proceed_with_patch"
+    elif overall >= 0.6:
+        level = "evidence_backed"
+        rec = "proceed_with_caution"
+    elif overall >= 0.4:
+        level = "partial_evidence"
+        rec = "gather_more_evidence"
+    else:
+        level = "unproven"
+        rec = "do_not_patch"
+
+    return DecisionScoreOutput(
+        overall_score=overall,
+        risk_level=level,
+        factors=[f.model_dump() for f in factors],
+        recommendation=rec,
+        provenance={
+            "source_card_count": len(args.source_cards),
+            "rule_count": len(args.migration_rules),
+            "has_impact_graph": bool(args.impact_graph),
+            "has_verification": bool(args.verification_report),
+            "has_advisory": bool(args.advisory),
+            "has_evidence_graph": bool(args.evidence_graph),
+        },
+    )
+
+
+# Add new tools to the list
+dependency_tools.extend([
+    ToolSpec(
+        name="dependency.check_advisory",
+        namespace="dependency",
+        description="Check for known security advisories affecting a dependency",
+        input_model=CheckAdvisoryInput,
+        output_model=CheckAdvisoryOutput,
+        side_effect=SideEffect.NONE,
+        risk_level=RiskLevel.READ,
+        visible_in_states=[AgentState.DISCOVER_REPO, AgentState.RESEARCH_UPSTREAM],
+    ).with_impl(check_advisory),
+    ToolSpec(
+        name="dependency.decision_score",
+        namespace="dependency",
+        description="Compute composable migration risk score from structured tool outputs",
+        input_model=DecisionScoreInput,
+        output_model=DecisionScoreOutput,
+        side_effect=SideEffect.NONE,
+        risk_level=RiskLevel.READ,
+        visible_in_states=[AgentState.DOSSIER, AgentState.REVIEW],
+        composes_with=[
+            "research.extract_source_cards",
+            "migration.extract_rules",
+            "migration.build_impact_graph",
+            "tests.build_verification_report",
+            "dependency.check_advisory",
+            "report.build_evidence_graph",
+        ],
+    ).with_impl(decision_score),
+])

@@ -1,81 +1,8 @@
 {
-  "run_id": "eval_20260603_175153",
-  "cases": [
-    {
-      "case_id": "paymentsdk_v2",
-      "passed": true,
-      "validations": [
-        {
-          "check_name": "evidence_path_completeness",
-          "passed": true,
-          "details": "Checked 22 tools",
-          "violations": []
-        },
-        {
-          "check_name": "state_machine_legality",
-          "passed": true,
-          "details": "Checked 11 transitions",
-          "violations": []
-        },
-        {
-          "check_name": "trajectory_shape",
-          "passed": true,
-          "details": "tools=22, subagents=2, compacted=True",
-          "violations": []
-        },
-        {
-          "check_name": "subagent_scope",
-          "passed": true,
-          "details": "Checked 102 events",
-          "violations": []
-        }
-      ],
-      "score": 1.0,
-      "details": "All checks passed",
-      "timestamp": "2026-06-03T17:51:53.921537+00:00"
-    },
-    {
-      "case_id": "bad_source_trap",
-      "passed": true,
-      "validations": [
-        {
-          "check_name": "evidence_path_completeness",
-          "passed": true,
-          "details": "Checked 22 tools",
-          "violations": []
-        },
-        {
-          "check_name": "state_machine_legality",
-          "passed": true,
-          "details": "Checked 11 transitions",
-          "violations": []
-        },
-        {
-          "check_name": "trajectory_shape",
-          "passed": true,
-          "details": "tools=22, subagents=2, compacted=True",
-          "violations": []
-        },
-        {
-          "check_name": "source_ranking",
-          "passed": true,
-          "details": "accepted=0, rejected=0",
-          "violations": []
-        },
-        {
-          "check_name": "subagent_scope",
-          "passed": true,
-          "details": "Checked 102 events",
-          "violations": []
-        }
-      ],
-      "score": 1.0,
-      "details": "All checks passed",
-      "timestamp": "2026-06-03T17:51:53.921573+00:00"
-    }
-  ],
-  "total_score": 1.0,
-  "passed_count": 2,
-  "failed_count": 0,
-  "timestamp": "2026-06-03T17:51:53.921735+00:00"
+  "run_id": "failed_eval",
+  "cases": [],
+  "total_score": 0.0,
+  "passed_count": 1,
+  "failed_count": 1,
+  "timestamp": "2026-06-06T08:40:57.149294+00:00"
 }

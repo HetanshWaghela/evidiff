@@ -39,9 +39,12 @@ class MigrationClaim(BaseModel):
 
     id: str = Field(default_factory=lambda: _new_id("claim"))
     text: str = ""
+    subject: str = ""
     source_card_id: str = ""
     quote: str = ""
     confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+    accepted: bool = True
+    rejection_reason: str | None = None
 
 
 class RejectedSource(BaseModel):

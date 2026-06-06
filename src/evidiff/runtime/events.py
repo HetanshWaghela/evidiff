@@ -53,6 +53,10 @@ class RunStartedEvent(BaseEvent):
     event_type: EventType = EventType.RUN_STARTED
     goal: str
     budget_steps: int
+    # Human-readable model-execution mode (e.g. "LIVE · OPENCODE/DEEPSEEK" or
+    # "DETERMINISTIC REPLAY"), recorded so the viewer header can state truthfully
+    # whether the run was driven by a live model or a scripted client.
+    mode: str = ""
 
 
 class RunCompletedEvent(BaseEvent):
